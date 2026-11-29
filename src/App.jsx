@@ -184,7 +184,6 @@ export default function App() {
     return [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt);
   });
 
-  // Previsões mensais por perfil: { pequeno: { [cat]: valor }, pequena: { [cat]: valor } }
   const [limitesOrcamento, setLimitesOrcamento] = useState(() => {
     const salvo = localStorage.getItem('nossobolso_limites_orcamento');
     if (salvo) {
@@ -210,7 +209,6 @@ export default function App() {
     };
   });
 
-  // Sobras liberadas por mês: { [mes]: { pequeno: { [cat]: true }, pequena: { [cat]: true } } }
   const [sobrasLiberadas, setSobrasLiberadas] = useState(() => {
     const salvo = localStorage.getItem('nossobolso_sobras_liberadas');
     if (salvo) {
@@ -781,6 +779,10 @@ export default function App() {
   const calculos = useMemo(() => {
     let gastosPequenoSalario = 0;
     let gastosPequenaSalario = 0;
+    let gastosPequenoVA = 0;
+    let gastosPequenaVA = 0;
+    let gastosConsolidadosPequeno = 0;
+    let gastosConsolidadosPequena = 0;
     let totalAutofinanciamentoMes = 0;
     let caixinhaViagens = 0;
     let totalAlimentacaoConsolidado = 0;
@@ -869,6 +871,9 @@ export default function App() {
         if (t.pagador === 'pequena') pesoNoOrcamentoPequena = valorOriginal;
       }
 
+      gastosConsolidadosPequeno = arredondar2(gastosConsolidadosPequeno + pesoNoOrcamentoPequeno);
+      gastosConsolidadosPequena = arredondar2(gastosConsolidadosPequena + pesoNoOrcamentoPequena);
+
       if (pesoNoOrcamentoPequeno > 0) {
         gastosPorCategoriaPequeno[cat] = arredondar2((gastosPorCategoriaPequeno[cat] || 0) + pesoNoOrcamentoPequeno);
       }
@@ -898,7 +903,10 @@ export default function App() {
         totalAlimentacaoConsolidado += valorParaGraficoEstatisticas;
       }
 
-      if (t.meioPagamento !== 'va') {
+      if (t.meioPagamento === 'va') {
+        gastosPequenoVA = arredondar2(gastosPequenoVA + pesoNoOrcamentoPequeno);
+        gastosPequenaVA = arredondar2(gastosPequenaVA + pesoNoOrcamentoPequena);
+      } else {
         gastosPequenoSalario += pesoNoOrcamentoPequeno;
         gastosPequenaSalario += pesoNoOrcamentoPequena;
 
@@ -960,10 +968,21 @@ export default function App() {
       saldoLiquido5050Pequeno + reembolsoIntegralPequenoRecebe - reembolsoIntegralPequenaRecebe
     );
 
+    const totalCasalConsolidado = arredondar2(gastosConsolidadosPequeno + gastosConsolidadosPequena);
+    const percPequenoCasal = totalCasalConsolidado > 0 ? (gastosConsolidadosPequeno / totalCasalConsolidado) * 100 : 0;
+    const percPequenaCasal = totalCasalConsolidado > 0 ? (gastosConsolidadosPequena / totalCasalConsolidado) * 100 : 0;
+
     return {
       gastosSalarioTotais: arredondar2(gastosSalarioTotais),
       gastosPequenoSalario: arredondar2(gastosPequenoSalario),
       gastosPequenaSalario: arredondar2(gastosPequenaSalario),
+      gastosPequenoVA: arredondar2(gastosPequenoVA),
+      gastosPequenaVA: arredondar2(gastosPequenaVA),
+      gastosConsolidadosPequeno: arredondar2(gastosConsolidadosPequeno),
+      gastosConsolidadosPequena: arredondar2(gastosConsolidadosPequena),
+      totalCasalConsolidado,
+      percPequenoCasal,
+      percPequenaCasal,
       comprometidoSalarioPequeno,
       comprometidoSalarioPequena,
       totalAutofinanciamentoMes: arredondar2(totalAutofinanciamentoMes),
@@ -990,6 +1009,109 @@ export default function App() {
       saldoLiquidoPequeno
     };
   }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
+
+  const dadosRelatorio = useMemo(() => {
+    const transacoesPeriodo = transacoes.filter(t => {
+      const matchMes = t.mesCompetencia ? t.mesCompetencia === mesFiltro : (t.data && t.data.startsWith(mesFiltro));
+      return matchMes && !t.eReceita;
+    });
+
+    let totalPequeno = 0;
+    let totalPequena = 0;
+    let totalSalarioPeriodo = 0;
+    let totalVAPeriodo = 0;
+    let totalAportesPeriodo = 0;
+    let total5050Periodo = 0;
+    let totalIndividualPeriodo = 0;
+    let totalReembolsoPeriodo = 0;
+
+    const porCategoriaTodos = {};
+    const porCategoriaFiltrado = {};
+
+    transacoesPeriodo.forEach(t => {
+      const valor = arredondar2(t.valor);
+      const cat = t.categoria || 'Outros';
+      const isAporte = cat.toLowerCase().includes('investimento') || cat.toLowerCase().includes('aporte');
+
+      if (isAporte) {
+        totalAportesPeriodo = arredondar2(totalAportesPeriodo + valor);
+      }
+
+      if (t.meioPagamento === 'va') {
+        totalVAPeriodo = arredondar2(totalVAPeriodo + valor);
+      } else {
+        totalSalarioPeriodo = arredondar2(totalSalarioPeriodo + valor);
+      }
+
+      let pesoPequeno = 0;
+      let pesoPequena = 0;
+
+      if (t.tipoDivisao === '50/50') {
+        pesoPequeno = arredondar2(valor / 2);
+        pesoPequena = arredondar2(valor / 2);
+        total5050Periodo = arredondar2(total5050Periodo + valor);
+      } else if (t.tipoDivisao === 'reembolso_integral') {
+        totalReembolsoPeriodo = arredondar2(totalReembolsoPeriodo + valor);
+        if (t.pagador === 'pequeno') {
+          pesoPequena = valor;
+        } else {
+          pesoPequeno = valor;
+        }
+      } else {
+        totalIndividualPeriodo = arredondar2(totalIndividualPeriodo + valor);
+        if (t.pagador === 'pequeno') pesoPequeno = valor;
+        if (t.pagador === 'pequena') pesoPequena = valor;
+      }
+
+      totalPequeno = arredondar2(totalPequeno + pesoPequeno);
+      totalPequena = arredondar2(totalPequena + pesoPequena);
+      porCategoriaTodos[cat] = arredondar2((porCategoriaTodos[cat] || 0) + pesoPequeno + pesoPequena);
+
+      const valorFiltro = filtroPessoa === 'pequeno'
+        ? pesoPequeno
+        : filtroPessoa === 'pequena'
+          ? pesoPequena
+          : arredondar2(pesoPequeno + pesoPequena);
+
+      if (valorFiltro > 0) {
+        porCategoriaFiltrado[cat] = arredondar2((porCategoriaFiltrado[cat] || 0) + valorFiltro);
+      }
+    });
+
+    const totalCasal = arredondar2(totalPequeno + totalPequena);
+    const percPequeno = totalCasal > 0 ? (totalPequeno / totalCasal) * 100 : 0;
+    const percPequena = totalCasal > 0 ? (totalPequena / totalCasal) * 100 : 0;
+
+    const totalEscopoAtual = filtroPessoa === 'pequeno'
+      ? totalPequeno
+      : filtroPessoa === 'pequena'
+        ? totalPequena
+        : totalCasal;
+
+    const rankingCategorias = Object.entries(porCategoriaFiltrado)
+      .map(([cat, valor]) => ({
+        cat,
+        valor,
+        perc: totalEscopoAtual > 0 ? (valor / totalEscopoAtual) * 100 : 0
+      }))
+      .sort((a, b) => b.valor - a.valor);
+
+    return {
+      totalPequeno,
+      totalPequena,
+      totalCasal,
+      percPequeno,
+      percPequena,
+      totalEscopoAtual,
+      totalSalarioPeriodo,
+      totalVAPeriodo,
+      totalAportesPeriodo,
+      total5050Periodo,
+      totalIndividualPeriodo,
+      totalReembolsoPeriodo,
+      rankingCategorias
+    };
+  }, [transacoes, mesFiltro, filtroPessoa]);
 
   const previsoesExibidasDashboard = useMemo(() => {
     const prevPequeno = limitesOrcamento?.pequeno || {};
@@ -1477,6 +1599,10 @@ export default function App() {
     );
   }
 
+  const gradienteRoscaCasal = dadosRelatorio.totalCasal > 0
+    ? `conic-gradient(#06b6d4 0% ${dadosRelatorio.percPequeno.toFixed(1)}%, #ec4899 ${dadosRelatorio.percPequeno.toFixed(1)}% 100%)`
+    : 'conic-gradient(#475569 0% 100%)';
+
   return (
     <div className={`min-h-screen ${modoEscuro ? 'bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-800'} transition-colors duration-200 font-sans pb-12`}>
       <header className={`sticky top-0 z-50 ${modoEscuro ? 'bg-slate-800/90 border-slate-700' : 'bg-white/90 border-slate-200'} backdrop-blur-md border-b px-3 sm:px-4 py-3 flex items-center justify-between`}>
@@ -1941,65 +2067,141 @@ export default function App() {
         {abaAtiva === 'relatorios' && (
           <div className="space-y-4">
             <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-5`}>
-              <div className="flex items-center gap-3">
-                <div className="p-3 bg-indigo-100 text-indigo-600 rounded-xl">
-                  <BarChart3 className="w-6 h-6"/>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 bg-indigo-100 text-indigo-600 rounded-xl">
+                    <BarChart3 className="w-6 h-6"/>
+                  </div>
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold">Relatórios Proporcionais e Indicadores</h2>
+                    <p className="text-xs text-slate-400">
+                      Competência {mesFiltro} • Escopo: {filtroPessoa === 'todos' ? 'Casal (Ambos)' : filtroPessoa === 'pequeno' ? 'Pequeno' : 'Pequena'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-base sm:text-lg font-bold">Relatórios Visuais e Indicadores</h2>
-                  <p className="text-xs text-slate-400">Competência Analisada: {mesFiltro}</p>
-                </div>
+                <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                  Total do Escopo: R$ {dadosRelatorio.totalEscopoAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
-                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Balanço Geral de Injeção no Mês</h3>
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-cyan-400 font-semibold">Total Comprometido pelo Pequeno:</span>
-                      <span className="font-bold">R$ {calculos.gastosPequenoSalario.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+              {/* Gráfico de Rosca + Proporção Individual vs Casal */}
+              <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-4`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
+                    Proporção do Casal (Peso Real no Orçamento)
+                  </h3>
+                  <span className="text-[11px] text-slate-400">
+                    Total Casal: R$ {dadosRelatorio.totalCasal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-6">
+                  <div className="relative w-32 h-32 rounded-full shrink-0 flex items-center justify-center shadow-inner" style={{ background: gradienteRoscaCasal }}>
+                    <div className={`w-20 h-20 rounded-full flex flex-col items-center justify-center text-center ${modoEscuro ? 'bg-slate-800' : 'bg-white'}`}>
+                      <span className="text-[10px] text-slate-400 font-semibold">Casal</span>
+                      <span className="text-xs font-bold text-cyan-400">
+                        {dadosRelatorio.percPequeno.toFixed(0)}% / {dadosRelatorio.percPequena.toFixed(0)}%
+                      </span>
                     </div>
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-pink-400 font-semibold">Total Comprometido pela Pequena:</span>
-                      <span className="font-bold">R$ {calculos.gastosPequenaSalario.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                  </div>
+
+                  <div className="flex-1 w-full space-y-3">
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-bold text-cyan-400 flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-cyan-500 inline-block"></span>
+                          Pequeno
+                        </span>
+                        <span className="font-bold">
+                          R$ {dadosRelatorio.totalPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ({dadosRelatorio.percPequeno.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-slate-300 dark:bg-slate-700 overflow-hidden">
+                        <div className="h-full bg-cyan-500 transition-all duration-500" style={{ width: `${Math.min(100, dadosRelatorio.percPequeno)}%` }}></div>
+                      </div>
                     </div>
-                    <div className="pt-2 border-t border-slate-600/40 flex justify-between items-center text-xs">
-                      <span className="font-bold">Soma dos Gastos do Casal:</span>
-                      <span className="font-bold text-base">R$ {calculos.gastosSalarioTotais.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-bold text-pink-400 flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-pink-500 inline-block"></span>
+                          Pequena
+                        </span>
+                        <span className="font-bold">
+                          R$ {dadosRelatorio.totalPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ({dadosRelatorio.percPequena.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-slate-300 dark:bg-slate-700 overflow-hidden">
+                        <div className="h-full bg-pink-500 transition-all duration-500" style={{ width: `${Math.min(100, dadosRelatorio.percPequena)}%` }}></div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                        <span className="text-slate-400 block text-[10px]">Individual</span>
+                        <strong className="text-xs">R$ {dadosRelatorio.totalIndividualPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                      </div>
+                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                        <span className="text-amber-400 block text-[10px]">Divisão 50/50</span>
+                        <strong className="text-xs">R$ {dadosRelatorio.total5050Periodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                      </div>
+                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                        <span className="text-cyan-400 block text-[10px]">Reembolso PIX</span>
+                        <strong className="text-xs">R$ {dadosRelatorio.totalReembolsoPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                      </div>
                     </div>
                   </div>
                 </div>
+              </div>
 
-                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
-                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Investimentos & Caixinhas</h3>
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-semibold">Total Aportado em Investimentos:</span>
-                      <span className="font-bold text-emerald-400">R$ {calculos.totalInvestidoMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-semibold">Caixinha Viagem / Férias Acumulada:</span>
-                      <span className="font-bold text-cyan-400">R$ {calculos.caixinhaViagens.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  </div>
+              {/* Origem do Recurso no Mês */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className="text-[11px] text-slate-400 font-semibold block">Lançamentos via Salário</span>
+                  <span className="text-base font-bold mt-1 block">
+                    R$ {dadosRelatorio.totalSalarioPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className="text-[11px] text-amber-400 font-semibold block">Lançamentos via VA</span>
+                  <span className="text-base font-bold mt-1 block">
+                    R$ {dadosRelatorio.totalVAPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className="text-[11px] text-emerald-400 font-semibold block">Aportes / Investimentos</span>
+                  <span className="text-base font-bold text-emerald-400 mt-1 block">
+                    R$ {dadosRelatorio.totalAportesPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
                 </div>
               </div>
 
+              {/* Proporção Percentual por Categoria */}
               <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
-                <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Top Categorias de Despesa ({mesFiltro})</h3>
-                <div className="space-y-2">
-                  {Object.keys(calculos.gastosPorCategoria).length === 0 ? (
-                    <p className="text-xs text-slate-400 italic">Nenhum dado para exibir neste mês.</p>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
+                    Proporção por Categoria ({filtroPessoa === 'todos' ? 'Casal' : filtroPessoa === 'pequeno' ? 'Pequeno' : 'Pequena'})
+                  </h3>
+                  <span className="text-[11px] text-slate-400">% do total do escopo</span>
+                </div>
+
+                <div className="space-y-3">
+                  {dadosRelatorio.rankingCategorias.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic">Nenhum dado para exibir neste mês e filtro.</p>
                   ) : (
-                    Object.entries(calculos.gastosPorCategoria)
-                      .sort((a, b) => b[1] - a[1])
-                      .slice(0, 5)
-                      .map(([cat, val]) => (
-                        <div key={cat} className="flex justify-between items-center text-xs py-1 border-b border-slate-600/20 last:border-0">
-                          <span className="font-medium">{cat}</span>
-                          <span className="font-bold">R$ {val.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    dadosRelatorio.rankingCategorias.map(({ cat, valor, perc }) => (
+                      <div key={cat} className="space-y-1">
+                        <div className="flex justify-between items-center text-xs gap-2">
+                          <span className="font-semibold truncate">{cat}</span>
+                          <span className="font-bold shrink-0">
+                            R$ {valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} • <span className="text-cyan-400">{perc.toFixed(1)}%</span>
+                          </span>
                         </div>
-                      ))
+                        <div className="w-full h-2 rounded-full bg-slate-300 dark:bg-slate-700 overflow-hidden">
+                          <div className="h-full bg-indigo-500 transition-all duration-500" style={{ width: `${Math.min(100, perc)}%` }}></div>
+                        </div>
+                      </div>
+                    ))
                   )}
                 </div>
               </div>
