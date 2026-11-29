@@ -584,6 +584,39 @@ export default function App() {
     salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, novasSobras);
   };
 
+  const liberarEAportarSobraMes = (competenciaAlvo, perfilAlvo, catKey, valorSobra) => {
+    const valorLimpo = arredondar2(Number(valorSobra) || 0);
+    if (valorLimpo <= 0) return;
+
+    alternarLiberacaoSobraMes(competenciaAlvo, perfilAlvo, catKey, true);
+
+    const categoriaAporte = categoriasOrdenadas.find(c => c.toLowerCase().includes('investimento') || c.toLowerCase().includes('aporte')) || 'Investimentos / Aportes';
+    const centavos = Math.round(valorLimpo * 100);
+
+    setEditandoTransacao(null);
+    setForm({
+      descricao: `Aporte sobra previsão - ${catKey}`,
+      observacao: `Liberado de ${catKey} (${competenciaAlvo})`,
+      dataAnotacao: obterDataHojeISO(),
+      valor: formatarMoedaInput(String(centavos)),
+      modoValor: 'fixo',
+      categoria: categoriaAporte,
+      pagador: perfilAlvo,
+      tipoDivisao: 'individual',
+      meioPagamento: 'salario',
+      eFixoRecorrente: false,
+      eParcelado: false,
+      parcelas: 2,
+      diaVencimento: '',
+      eAutofinanciamento: false,
+      eReceita: false,
+      mesCompetencia: competenciaAlvo
+    });
+
+    setFiltroPessoaLancamentos(perfilAlvo === perfilLogadoKey ? 'meus' : 'outro');
+    setAbaAtiva('lancamentos');
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setErroAuth('');
@@ -1721,18 +1754,28 @@ export default function App() {
                         <div className="w-full bg-slate-300 dark:bg-slate-700 h-2.5 rounded-full overflow-hidden">
                           <div className={`${corBarra} h-full transition-all duration-500`} style={{ width: `${Math.min(100, percentual)}%` }}></div>
                         </div>
-                        <div className="flex justify-between items-center text-[10px] gap-2">
+                        <div className="flex justify-between items-center text-[10px] gap-2 flex-wrap">
                           <span className={corTexto}>{statusTexto}</span>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                             {modoVisualizacaoDashboard === 'mes' && perfilKey && !liberada && sobraDisponivel > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => alternarLiberacaoSobraMes(mesFiltro, perfilKey, cat, true)}
-                                className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 font-semibold flex items-center gap-1 transition-colors"
-                                title={`Liberar R$ ${sobraDisponivel.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} não utilizados neste mês`}
-                              >
-                                <Unlock className="w-2.5 h-2.5"/> Liberar R$ {sobraDisponivel.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => alternarLiberacaoSobraMes(mesFiltro, perfilKey, cat, true)}
+                                  className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 font-semibold flex items-center gap-1 transition-colors"
+                                  title={`Liberar R$ ${sobraDisponivel.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} não utilizados neste mês`}
+                                >
+                                  <Unlock className="w-2.5 h-2.5"/> Liberar R$ {sobraDisponivel.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => liberarEAportarSobraMes(mesFiltro, perfilKey, cat, sobraDisponivel)}
+                                  className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-semibold flex items-center gap-1 transition-colors"
+                                  title={`Liberar e preparar aporte de R$ ${sobraDisponivel.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} em Investimentos / Aportes`}
+                                >
+                                  <PiggyBank className="w-2.5 h-2.5"/> Aportar sobra
+                                </button>
+                              </>
                             )}
                             {modoVisualizacaoDashboard === 'mes' && perfilKey && liberada && (
                               <button
