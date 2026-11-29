@@ -651,6 +651,8 @@ export default function App() {
     let reembolsoIntegralPequenaRecebe = 0; 
 
     let gastosPorCategoria = {};
+    let gastosSalarioPorCategoriaPequeno = {};
+    let gastosSalarioPorCategoriaPequena = {};
 
     transacoes.forEach(t => {
       if (t.categoria && t.categoria.includes('Férias / 13º') && t.eReceita) {
@@ -742,6 +744,13 @@ export default function App() {
       if (t.meioPagamento !== 'va') {
         gastosPequenoSalario += pesoNoOrcamentoPequeno;
         gastosPequenaSalario += pesoNoOrcamentoPequena;
+
+        if (pesoNoOrcamentoPequeno > 0) {
+          gastosSalarioPorCategoriaPequeno[cat] = arredondar2((gastosSalarioPorCategoriaPequeno[cat] || 0) + pesoNoOrcamentoPequeno);
+        }
+        if (pesoNoOrcamentoPequena > 0) {
+          gastosSalarioPorCategoriaPequena[cat] = arredondar2((gastosSalarioPorCategoriaPequena[cat] || 0) + pesoNoOrcamentoPequena);
+        }
       }
     });
 
@@ -752,8 +761,29 @@ export default function App() {
 
     const fatorMultiplicador = modoVisualizacaoDashboard === 'ano' ? 12 : 1;
 
-    const orcamentoLivrePequeno = arredondar2((salarioPequeno * fatorMultiplicador) - (metaPequeno * fatorMultiplicador) - gastosPequenoSalario);
-    const orcamentoLivrePequena = arredondar2((salarioPequena * fatorMultiplicador) - (metaPequena * fatorMultiplicador) - gastosPequenaSalario);
+    const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatSalario) => {
+      let ajustePrevisoes = 0;
+      const categoriasConsideradas = new Set([
+        ...Object.keys(limitesOrcamento || {}),
+        ...Object.keys(gastosPorCatSalario || {})
+      ]);
+
+      categoriasConsideradas.forEach((cat) => {
+        const gastoRealCat = arredondar2(gastosPorCatSalario[cat] || 0);
+        const previsaoMensalCat = arredondar2(Number(limitesOrcamento?.[cat]) || 0);
+        const previsaoPeriodoCat = arredondar2(previsaoMensalCat * fatorMultiplicador);
+        const comprometidoCat = Math.max(gastoRealCat, previsaoPeriodoCat);
+        ajustePrevisoes += arredondar2(comprometidoCat - gastoRealCat);
+      });
+
+      return arredondar2(totalSalarioGasto + ajustePrevisoes);
+    };
+
+    const comprometidoSalarioPequeno = calcularDescontoComPrevisoes(gastosPequenoSalario, gastosSalarioPorCategoriaPequeno);
+    const comprometidoSalarioPequena = calcularDescontoComPrevisoes(gastosPequenaSalario, gastosSalarioPorCategoriaPequena);
+
+    const orcamentoLivrePequeno = arredondar2((salarioPequeno * fatorMultiplicador) - (metaPequeno * fatorMultiplicador) - comprometidoSalarioPequeno);
+    const orcamentoLivrePequena = arredondar2((salarioPequena * fatorMultiplicador) - (metaPequena * fatorMultiplicador) - comprometidoSalarioPequena);
 
     let gastosSalarioTotais = 0;
     if (filtroPessoa === 'pequeno') gastosSalarioTotais = gastosPequenoSalario;
@@ -772,6 +802,8 @@ export default function App() {
       gastosSalarioTotais: arredondar2(gastosSalarioTotais),
       gastosPequenoSalario: arredondar2(gastosPequenoSalario),
       gastosPequenaSalario: arredondar2(gastosPequenaSalario),
+      comprometidoSalarioPequeno,
+      comprometidoSalarioPequena,
       totalAutofinanciamentoMes: arredondar2(totalAutofinanciamentoMes),
       caixinhaViagens: arredondar2(caixinhaViagens),
       orcamentoLivrePequeno,
@@ -791,7 +823,7 @@ export default function App() {
       reembolsoIntegralPequenaRecebe,
       saldoLiquidoPequeno
     };
-  }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, filtroPessoa, modoVisualizacaoDashboard]);
+  }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, filtroPessoa, modoVisualizacaoDashboard]);
 
   const handleSalvarTransacao = async (e) => {
     e.preventDefault();
