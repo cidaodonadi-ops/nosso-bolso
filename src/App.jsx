@@ -68,6 +68,13 @@ const formatarDataCurta = (dataStr) => {
   return `${partes[2].slice(0, 2)}/${partes[1]}`;
 };
 
+const normalizarDescricaoBase = (descricao = '') => {
+  return descricao
+    .replace(/\s*\(\d+\/\d+\)\s*$/, '')
+    .trim()
+    .toLowerCase();
+};
+
 const formatarMoedaInput = (valor) => {
   if (!valor) return '';
   const numeroLimpo = String(valor).replace(/\D/g, '');
@@ -526,6 +533,33 @@ export default function App() {
     });
   }, [transacoes, mesFiltro, filtroCategoriaLancamentos]);
 
+  // Mapa de ocorrência incremental (1º, 2º, 3º...) por descrição base dentro da lista exibida
+  const ocorrenciaPorId = useMemo(() => {
+    const mapa = {};
+    const totalPorChave = {};
+
+    transacoesDoMes.forEach(t => {
+      const chave = `${t.pagador || ''}|${normalizarDescricaoBase(t.descricao)}`;
+      totalPorChave[chave] = (totalPorChave[chave] || 0) + 1;
+    });
+
+    const contadorDecrescente = { ...totalPorChave };
+
+    transacoesDoMes.forEach(t => {
+      const chave = `${t.pagador || ''}|${normalizarDescricaoBase(t.descricao)}`;
+      const total = totalPorChave[chave] || 0;
+      if (total > 1) {
+        mapa[t.id] = {
+          ordem: contadorDecrescente[chave],
+          total
+        };
+        contadorDecrescente[chave] -= 1;
+      }
+    });
+
+    return mapa;
+  }, [transacoesDoMes]);
+
   const transacoesDoMesFiltradasPorPessoa = useMemo(() => {
     return transacoesDoMes.filter(t => {
       if (filtroPessoaLancamentos === 'meus') {
@@ -842,7 +876,7 @@ export default function App() {
           : form.descricao;
 
         const novaT = {
-          data: i === 0 ? dataAnotacaoFinal : `${strAno}-${strMes}-${dataAnotacaoFinal.split('-')[2] || '05'}`,
+          data: dataAnotacaoFinal,
           mesCompetencia: competenciaParcela,
           descricao: descricaoFinal,
           observacao: observacaoLimpa,
@@ -1899,13 +1933,13 @@ export default function App() {
 
               <form onSubmit={handleSalvarTransacao} className="space-y-3">
                 <input 
-                  type="text" required placeholder="Descrição (ex: Uber ou Energia)"
+                  type="text" required placeholder="Descrição (ex: Abastecimento ou Uber)"
                   value={form.descricao} onChange={(e) => setForm({...form, descricao: e.target.value})}
                   className={`w-full px-3 py-2.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 />
 
                 <input 
-                  type="text" placeholder="Contexto/Referência opcional (ex: Volta do trabalho)"
+                  type="text" placeholder="Contexto/Referência opcional (ex: Posto Shell / Volta)"
                   value={form.observacao} onChange={(e) => setForm({...form, observacao: e.target.value})}
                   className={`w-full px-3 py-2 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 />
@@ -2120,6 +2154,7 @@ export default function App() {
                   const valorExibido = (t.tipoDivisao === '50/50' && filtroPessoa !== 'todos') 
                     ? arredondar2(t.valor / 2) 
                     : t.valor;
+                  const ocorrencia = ocorrenciaPorId[t.id];
 
                   return (
                     <div key={t.id} className={`p-3 rounded-xl border ${editandoTransacao?.id === t.id ? 'border-amber-500 bg-amber-500/10' : t.tipoDivisao === 'reembolso_integral' ? 'border-cyan-400 bg-cyan-50/15' : modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} flex items-center justify-between shadow-sm`}>
@@ -2132,6 +2167,11 @@ export default function App() {
                           {t.data && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-300 font-semibold flex items-center gap-0.5">
                               <Calendar className="w-2.5 h-2.5 text-cyan-400"/> {formatarDataCurta(t.data)}
+                            </span>
+                          )}
+                          {ocorrencia && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold border border-indigo-500/30">
+                              {ocorrencia.ordem}º no mês
                             </span>
                           )}
                           {t.diaVencimento && (
