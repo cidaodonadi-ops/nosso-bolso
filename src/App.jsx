@@ -196,7 +196,17 @@ export default function App() {
   const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState(CATEGORIAS_PADRAO[0]);
   const [valorLimiteInput, setValorLimiteInput] = useState('');
 
-  const [transacoes, setTransacoes] = useState([]);
+  const [transacoes, setTransacoes] = useState(() => {
+    const saved = localStorage.getItem('nossobolso_transacoes');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
+  });
   const [abaAtiva, setAbaAtiva] = useState('dashboard');
   const [modoVisualizacaoDashboard, setModoVisualizacaoDashboard] = useState('mes');
   const [editandoTransacao, setEditandoTransacao] = useState(null);
@@ -250,6 +260,14 @@ export default function App() {
     eReceita: false,
     mesCompetencia: '2026-11'
   });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('nossobolso_transacoes', JSON.stringify(transacoes));
+    } catch (e) {
+      console.error("Erro ao salvar transações no localStorage", e);
+    }
+  }, [transacoes]);
 
   useEffect(() => {
     if (!editandoTransacao) {
@@ -366,8 +384,6 @@ export default function App() {
 
   useEffect(() => {
     if (!usuario || !db) {
-      const saved = localStorage.getItem('nossobolso_transacoes');
-      if (saved) setTransacoes(JSON.parse(saved));
       return;
     }
 
@@ -533,7 +549,6 @@ export default function App() {
     });
   }, [transacoes, mesFiltro, filtroCategoriaLancamentos]);
 
-  // Mapa de ocorrência incremental (1º, 2º, 3º...) por descrição base dentro da lista exibida
   const ocorrenciaPorId = useMemo(() => {
     const mapa = {};
     const totalPorChave = {};
@@ -794,6 +809,7 @@ export default function App() {
 
     const dataAnotacaoFinal = form.dataAnotacao || obterDataHojeISO();
     const observacaoLimpa = form.observacao ? form.observacao.trim() : '';
+    const competenciaAlvo = form.mesCompetencia || mesFiltro;
 
     if (editandoTransacao) {
       let atualizarProximos = false;
@@ -840,13 +856,14 @@ export default function App() {
           try {
             await updateDoc(doc(db, "transacoes", editandoTransacao.id), {
               ...dadosAtualizados,
-              mesCompetencia: form.mesCompetencia
+              mesCompetencia: competenciaAlvo
             });
           } catch (err) {
             console.error("Erro ao atualizar no Firestore", err);
+            alert("Erro ao atualizar lançamento na nuvem: " + err.message);
           }
         }
-        setTransacoes(prev => prev.map(t => t.id === editandoTransacao.id ? { ...t, ...dadosAtualizados, mesCompetencia: form.mesCompetencia } : t));
+        setTransacoes(prev => prev.map(t => t.id === editandoTransacao.id ? { ...t, ...dadosAtualizados, mesCompetencia: competenciaAlvo } : t));
       }
 
       setEditandoTransacao(null);
@@ -860,7 +877,7 @@ export default function App() {
         ? valorNumerico 
         : arredondar2(valorNumerico / numRepeticoes);
 
-      const [anoBase, mesBase] = form.mesCompetencia.split('-').map(Number);
+      const [anoBase, mesBase] = competenciaAlvo.split('-').map(Number);
       const novasTransacoes = [];
       const grupoId = `grupo-${Date.now()}`;
 
@@ -900,6 +917,8 @@ export default function App() {
             novasTransacoes.push({ id: docRef.id, ...novaT });
           } catch (err) {
             console.error("Erro ao salvar no Firestore", err);
+            alert("Falha ao salvar na nuvem. O lançamento foi salvo localmente. Detalhe: " + err.message);
+            novasTransacoes.push({ id: `${Date.now()}-${i}`, ...novaT });
           }
         } else {
           novasTransacoes.push({ id: `${Date.now()}-${i}`, ...novaT });
@@ -907,6 +926,13 @@ export default function App() {
       }
 
       setTransacoes(prev => [...novasTransacoes, ...prev]);
+    }
+
+    setMesFiltro(competenciaAlvo);
+    if (filtroPessoaLancamentos === 'meus' && form.pagador !== perfilLogadoKey) {
+      setFiltroPessoaLancamentos('todos');
+    } else if (filtroPessoaLancamentos === 'outro' && form.pagador === perfilLogadoKey) {
+      setFiltroPessoaLancamentos('todos');
     }
 
     setForm({
@@ -925,7 +951,7 @@ export default function App() {
       diaVencimento: '',
       eAutofinanciamento: false,
       eReceita: false,
-      mesCompetencia: mesFiltro
+      mesCompetencia: competenciaAlvo
     });
   };
 
@@ -1933,13 +1959,13 @@ export default function App() {
 
               <form onSubmit={handleSalvarTransacao} className="space-y-3">
                 <input 
-                  type="text" required placeholder="Descrição (ex: Abastecimento ou Uber)"
+                  type="text" required placeholder="Descrição (ex: Plano Celular ou Uber)"
                   value={form.descricao} onChange={(e) => setForm({...form, descricao: e.target.value})}
                   className={`w-full px-3 py-2.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 />
 
                 <input 
-                  type="text" placeholder="Contexto/Referência opcional (ex: Posto Shell / Volta)"
+                  type="text" placeholder="Contexto/Referência opcional (ex: Vivo / Posto Shell)"
                   value={form.observacao} onChange={(e) => setForm({...form, observacao: e.target.value})}
                   className={`w-full px-3 py-2 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 />
