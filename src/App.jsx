@@ -53,6 +53,21 @@ const ATALHOS_INICIAIS_PADRAO = [
   { label: '🛒 Mercado', descricao: 'Supermercado', categoria: 'Mercado & Casa (Salário)' }
 ];
 
+const obterDataHojeISO = () => {
+  const hoje = new Date();
+  const ano = hoje.getFullYear();
+  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoje.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+};
+
+const formatarDataCurta = (dataStr) => {
+  if (!dataStr) return '';
+  const partes = dataStr.split('-');
+  if (partes.length < 3) return dataStr;
+  return `${partes[2].slice(0, 2)}/${partes[1]}`;
+};
+
 const formatarMoedaInput = (valor) => {
   if (!valor) return '';
   const numeroLimpo = String(valor).replace(/\D/g, '');
@@ -194,7 +209,6 @@ export default function App() {
   const [novaSenhaConfig, setNovaSenhaConfig] = useState('');
   const [novaCategoriaInput, setNovaCategoriaInput] = useState('');
 
-  // ATALHOS INDIVIDUAIS POR USUÁRIO (COM SUPORTE A EDIÇÃO DIRETA)
   const [atalhosPequeno, setAtalhosPequeno] = useState(() => {
     const salvo = localStorage.getItem('nossobolso_atalhos_pequeno');
     if (salvo) return JSON.parse(salvo);
@@ -213,6 +227,8 @@ export default function App() {
 
   const [form, setForm] = useState({
     descricao: '',
+    observacao: '',
+    dataAnotacao: obterDataHojeISO(),
     valor: '',
     modoValor: 'fixo',
     categoria: '', 
@@ -742,6 +758,9 @@ export default function App() {
     const valorNumerico = arredondar2(parseFloat(parseMoedaInput(form.valor)));
     if (!form.descricao || isNaN(valorNumerico)) return;
 
+    const dataAnotacaoFinal = form.dataAnotacao || obterDataHojeISO();
+    const observacaoLimpa = form.observacao ? form.observacao.trim() : '';
+
     if (editandoTransacao) {
       let atualizarProximos = false;
       if (editandoTransacao.grupoId || editandoTransacao.parcelas > 1 || editandoTransacao.eFixoRecorrente) {
@@ -752,6 +771,8 @@ export default function App() {
 
       const dadosAtualizados = {
         descricao: form.descricao,
+        observacao: observacaoLimpa,
+        data: dataAnotacaoFinal,
         valor: valorNumerico,
         categoria: form.categoria,
         pagador: form.pagador,
@@ -821,9 +842,10 @@ export default function App() {
           : form.descricao;
 
         const novaT = {
-          data: `${strAno}-${strMes}-05`,
+          data: i === 0 ? dataAnotacaoFinal : `${strAno}-${strMes}-${dataAnotacaoFinal.split('-')[2] || '05'}`,
           mesCompetencia: competenciaParcela,
           descricao: descricaoFinal,
+          observacao: observacaoLimpa,
           valor: valorPorMes,
           categoria: form.categoria,
           pagador: form.pagador,
@@ -855,6 +877,8 @@ export default function App() {
 
     setForm({
       descricao: '',
+      observacao: '',
+      dataAnotacao: obterDataHojeISO(),
       valor: '',
       modoValor: 'fixo',
       categoria: '',
@@ -877,6 +901,8 @@ export default function App() {
     
     setForm({
       descricao: descLimpa,
+      observacao: t.observacao || '',
+      dataAnotacao: t.data || obterDataHojeISO(),
       valor: formatarMoedaInput(String(Math.round(t.valor * 100))),
       modoValor: 'fixo',
       categoria: t.categoria || '',
@@ -897,6 +923,8 @@ export default function App() {
     setEditandoTransacao(null);
     setForm({
       descricao: '',
+      observacao: '',
+      dataAnotacao: obterDataHojeISO(),
       valor: '',
       modoValor: 'fixo',
       categoria: '',
@@ -1198,7 +1226,14 @@ export default function App() {
             );
           })}
           
-           </nav>
+          <a 
+            href="/investimentos/index.html" 
+            className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20`}
+          >
+            <TrendingUp className="w-4 h-4"/>
+            📊 Investimentos
+          </a>
+        </nav>
 
         {abaAtiva === 'dashboard' && (
           <div className="space-y-4 sm:space-y-6">
@@ -1475,6 +1510,11 @@ export default function App() {
                             {t.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}
                           </span>
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">{t.categoria}</span>
+                          {t.data && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-300 font-semibold">
+                              Anotado {formatarDataCurta(t.data)}
+                            </span>
+                          )}
                           {t.diaVencimento && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-semibold border border-amber-500/30">
                               Vence dia {t.diaVencimento}
@@ -1485,6 +1525,9 @@ export default function App() {
                           </span>
                         </div>
                         <span className="font-semibold text-xs sm:text-sm block mt-1.5">{t.descricao}</span>
+                        {t.observacao && (
+                          <span className="text-[11px] text-slate-400 block mt-0.5">{t.observacao}</span>
+                        )}
                       </div>
                       <div className="text-right">
                         <span className="font-bold text-xs sm:text-sm block">
@@ -1856,9 +1899,15 @@ export default function App() {
 
               <form onSubmit={handleSalvarTransacao} className="space-y-3">
                 <input 
-                  type="text" required placeholder="Descrição (ex: Energia / Internet)"
+                  type="text" required placeholder="Descrição (ex: Uber ou Energia)"
                   value={form.descricao} onChange={(e) => setForm({...form, descricao: e.target.value})}
                   className={`w-full px-3 py-2.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                />
+
+                <input 
+                  type="text" placeholder="Contexto/Referência opcional (ex: Volta do trabalho)"
+                  value={form.observacao} onChange={(e) => setForm({...form, observacao: e.target.value})}
+                  className={`w-full px-3 py-2 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 />
                 
                 <div className="grid grid-cols-2 gap-2">
@@ -1888,6 +1937,15 @@ export default function App() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Data da Anotação</label>
+                    <input 
+                      type="date"
+                      value={form.dataAnotacao}
+                      onChange={(e) => setForm({...form, dataAnotacao: e.target.value})}
+                      className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                    />
+                  </div>
+                  <div>
                     <label className="text-[11px] font-semibold text-slate-400 block mb-1">Competência Inicial</label>
                     <input 
                       type="month"
@@ -1896,15 +1954,16 @@ export default function App() {
                       className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                     />
                   </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Dia Vencimento (Opcional)</label>
-                    <input 
-                      type="number" min="1" max="31" placeholder="Ex: 10"
-                      value={form.diaVencimento}
-                      onChange={(e) => setForm({...form, diaVencimento: e.target.value})}
-                      className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    />
-                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Dia Vencimento (Opcional)</label>
+                  <input 
+                    type="number" min="1" max="31" placeholder="Ex: 10"
+                    value={form.diaVencimento}
+                    onChange={(e) => setForm({...form, diaVencimento: e.target.value})}
+                    className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                  />
                 </div>
                 
                 <div>
@@ -2070,6 +2129,11 @@ export default function App() {
                             {t.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}
                           </span>
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">{t.categoria}</span>
+                          {t.data && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-300 font-semibold flex items-center gap-0.5">
+                              <Calendar className="w-2.5 h-2.5 text-cyan-400"/> {formatarDataCurta(t.data)}
+                            </span>
+                          )}
                           {t.diaVencimento && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-semibold border border-amber-500/30">
                               Vence dia {t.diaVencimento}
@@ -2092,6 +2156,9 @@ export default function App() {
                           )}
                         </div>
                         <span className="font-semibold text-xs sm:text-sm block mt-1">{t.descricao}</span>
+                        {t.observacao && (
+                          <span className="text-[11px] text-slate-400 block mt-0.5">{t.observacao}</span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2.5 shrink-0">
                         <div className="text-right">
