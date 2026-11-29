@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   PlusCircle, Trash2, Moon, Sun, 
-  PiggyBank, Plane, Wallet, Settings, Mic, MicOff, LogOut, Lock, Mail, Sparkles, PieChart, Users, CheckCircle2, Utensils, Edit3, X, Calendar, ArrowRightLeft, Filter, Fingerprint, KeyRound, Zap, Plus, AlertTriangle, Repeat, BellRing, BarChart3, TrendingUp
+  PiggyBank, Plane, Wallet, Settings, Mic, MicOff, LogOut, Lock, Mail, Sparkles, PieChart, Users, CheckCircle2, Utensils, Edit3, X, Calendar, ArrowRightLeft, Filter, Fingerprint, KeyRound, Zap, Plus, AlertTriangle, Repeat, BellRing, BarChart3, TrendingUp, Unlock, RotateCcw
 } from 'lucide-react';
 
 import { initializeApp } from "firebase/app";
@@ -194,7 +194,6 @@ export default function App() {
             pequena: parsed.pequena || {}
           };
         }
-        // Migração de estrutura antiga única para o perfil pequeno sem obrigar o outro
         return {
           pequeno: parsed || {},
           pequena: {}
@@ -207,6 +206,20 @@ export default function App() {
       pequeno: {},
       pequena: {}
     };
+  });
+
+  // Sobras liberadas por mês: { [mes]: { pequeno: { [cat]: true }, pequena: { [cat]: true } } }
+  const [sobrasLiberadas, setSobrasLiberadas] = useState(() => {
+    const salvo = localStorage.getItem('nossobolso_sobras_liberadas');
+    if (salvo) {
+      try {
+        const parsed = JSON.parse(salvo);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+    return {};
   });
 
   const [perfilLimiteSelecionado, setPerfilLimiteSelecionado] = useState('pequeno');
@@ -430,6 +443,10 @@ export default function App() {
             setLimitesOrcamento(normalizadoLimites);
             localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(normalizadoLimites));
           }
+          if (dados.sobrasLiberadas && typeof dados.sobrasLiberadas === 'object') {
+            setSobrasLiberadas(dados.sobrasLiberadas);
+            localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(dados.sobrasLiberadas));
+          }
           if (dados.categorias && Array.isArray(dados.categorias)) {
             let catNuvem = dados.categorias;
             if (!catNuvem.includes('Investimentos / Aportes')) catNuvem.push('Investimentos / Aportes');
@@ -455,10 +472,13 @@ export default function App() {
     carregarDadosNuvem();
   }, [usuario]);
 
-  const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites) => {
+  const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites, novasSobrasLiberadas) => {
     localStorage.setItem('nossobolso_categorias', JSON.stringify(novasCategorias));
     if (novosLimites) {
       localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(novosLimites));
+    }
+    if (novasSobrasLiberadas) {
+      localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(novasSobrasLiberadas));
     }
     
     if (db && usuario) {
@@ -467,6 +487,7 @@ export default function App() {
           perfis: novosPerfis,
           categorias: novasCategorias,
           limitesOrcamento: novosLimites || limitesOrcamento,
+          sobrasLiberadas: novasSobrasLiberadas || sobrasLiberadas,
           atalhosPequeno,
           atalhosPequena
         }, { merge: true });
@@ -488,7 +509,7 @@ export default function App() {
       }
     };
     setLimitesOrcamento(novosLimites);
-    salvarConfiguracoesNaNuvem(perfis, categorias, novosLimites);
+    salvarConfiguracoesNaNuvem(perfis, categorias, novosLimites, sobrasLiberadas);
     setValorLimiteInput('');
   };
 
@@ -501,7 +522,32 @@ export default function App() {
       delete novosLimites[perfilAlvo][catKey];
     }
     setLimitesOrcamento(novosLimites);
-    salvarConfiguracoesNaNuvem(perfis, categorias, novosLimites);
+    salvarConfiguracoesNaNuvem(perfis, categorias, novosLimites, sobrasLiberadas);
+  };
+
+  const alternarLiberacaoSobraMes = (competenciaAlvo, perfilAlvo, catKey, liberar) => {
+    const atualMes = sobrasLiberadas?.[competenciaAlvo] || {};
+    const atualPerfil = atualMes?.[perfilAlvo] || {};
+    const proximoPerfil = { ...atualPerfil };
+
+    if (liberar) {
+      proximoPerfil[catKey] = true;
+    } else {
+      delete proximoPerfil[catKey];
+    }
+
+    const proximoMes = {
+      ...atualMes,
+      [perfilAlvo]: proximoPerfil
+    };
+
+    const novasSobras = {
+      ...(sobrasLiberadas || {}),
+      [competenciaAlvo]: proximoMes
+    };
+
+    setSobrasLiberadas(novasSobras);
+    salvarConfiguracoesNaNuvem(perfis, categorias, limitesOrcamento, novasSobras);
   };
 
   const handleLogin = async (e) => {
@@ -807,8 +853,10 @@ export default function App() {
 
     const previsoesPequeno = limitesOrcamento?.pequeno || {};
     const previsoesPequena = limitesOrcamento?.pequena || {};
+    const liberadasMesPequeno = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequeno || {}) : {};
+    const liberadasMesPequena = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequena || {}) : {};
 
-    const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatSalario, previsoesPessoa) => {
+    const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatSalario, previsoesPessoa, liberadasPessoa) => {
       let ajustePrevisoes = 0;
       const categoriasPrevistas = Object.keys(previsoesPessoa || {});
 
@@ -816,7 +864,9 @@ export default function App() {
         const previsaoMensalCat = arredondar2(Number(previsoesPessoa[cat]) || 0);
         if (previsaoMensalCat <= 0) return;
         const gastoRealCat = arredondar2(gastosPorCatSalario[cat] || 0);
-        const previsaoPeriodoCat = arredondar2(previsaoMensalCat * fatorMultiplicador);
+        const sobraLiberada = Boolean(liberadasPessoa?.[cat]);
+        const previsaoEfetivaMensal = sobraLiberada ? Math.min(previsaoMensalCat, gastoRealCat) : previsaoMensalCat;
+        const previsaoPeriodoCat = arredondar2(previsaoEfetivaMensal * fatorMultiplicador);
         const comprometidoCat = Math.max(gastoRealCat, previsaoPeriodoCat);
         ajustePrevisoes += arredondar2(comprometidoCat - gastoRealCat);
       });
@@ -824,8 +874,8 @@ export default function App() {
       return arredondar2(totalSalarioGasto + ajustePrevisoes);
     };
 
-    const comprometidoSalarioPequeno = calcularDescontoComPrevisoes(gastosPequenoSalario, gastosSalarioPorCategoriaPequeno, previsoesPequeno);
-    const comprometidoSalarioPequena = calcularDescontoComPrevisoes(gastosPequenaSalario, gastosSalarioPorCategoriaPequena, previsoesPequena);
+    const comprometidoSalarioPequeno = calcularDescontoComPrevisoes(gastosPequenoSalario, gastosSalarioPorCategoriaPequeno, previsoesPequeno, liberadasMesPequeno);
+    const comprometidoSalarioPequena = calcularDescontoComPrevisoes(gastosPequenaSalario, gastosSalarioPorCategoriaPequena, previsoesPequena, liberadasMesPequena);
 
     const orcamentoLivrePequeno = arredondar2((salarioPequeno * fatorMultiplicador) - (metaPequeno * fatorMultiplicador) - comprometidoSalarioPequeno);
     const orcamentoLivrePequena = arredondar2((salarioPequena * fatorMultiplicador) - (metaPequena * fatorMultiplicador) - comprometidoSalarioPequena);
@@ -863,6 +913,8 @@ export default function App() {
       gastosPorCategoria,
       gastosPorCategoriaPequeno,
       gastosPorCategoriaPequena,
+      gastosSalarioPorCategoriaPequeno,
+      gastosSalarioPorCategoriaPequena,
       totalPagoPeloPequenoEm50_50: arredondar2(totalPagoPeloPequenoEm50_50),
       totalPagoPelaPequenaEm50_50: arredondar2(totalPagoPelaPequenaEm50_50),
       totalGasto5050Mes,
@@ -870,32 +922,56 @@ export default function App() {
       reembolsoIntegralPequenaRecebe,
       saldoLiquidoPequeno
     };
-  }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, filtroPessoa, modoVisualizacaoDashboard]);
+  }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
 
   const previsoesExibidasDashboard = useMemo(() => {
     const prevPequeno = limitesOrcamento?.pequeno || {};
     const prevPequena = limitesOrcamento?.pequena || {};
+    const libPequeno = sobrasLiberadas?.[mesFiltro]?.pequeno || {};
+    const libPequena = sobrasLiberadas?.[mesFiltro]?.pequena || {};
 
     if (filtroPessoa === 'pequeno') {
       return Object.entries(prevPequeno)
         .filter(([, val]) => Number(val) > 0)
-        .map(([cat, val]) => ({
-          cat,
-          limite: arredondar2(Number(val)),
-          gastoAtual: arredondar2(calculos.gastosPorCategoriaPequeno[cat] || 0),
-          detalhePessoa: 'Pequeno'
-        }));
+        .map(([cat, val]) => {
+          const limite = arredondar2(Number(val));
+          const gastoAtual = arredondar2(calculos.gastosPorCategoriaPequeno[cat] || 0);
+          const gastoSalario = arredondar2(calculos.gastosSalarioPorCategoriaPequeno[cat] || 0);
+          const liberada = Boolean(libPequeno[cat]);
+          const sobraDisponivel = arredondar2(Math.max(0, limite - gastoSalario));
+
+          return {
+            cat,
+            limite,
+            gastoAtual,
+            sobraDisponivel,
+            liberada,
+            perfilKey: 'pequeno',
+            detalhePessoa: 'Pequeno'
+          };
+        });
     }
 
     if (filtroPessoa === 'pequena') {
       return Object.entries(prevPequena)
         .filter(([, val]) => Number(val) > 0)
-        .map(([cat, val]) => ({
-          cat,
-          limite: arredondar2(Number(val)),
-          gastoAtual: arredondar2(calculos.gastosPorCategoriaPequena[cat] || 0),
-          detalhePessoa: 'Pequena'
-        }));
+        .map(([cat, val]) => {
+          const limite = arredondar2(Number(val));
+          const gastoAtual = arredondar2(calculos.gastosPorCategoriaPequena[cat] || 0);
+          const gastoSalario = arredondar2(calculos.gastosSalarioPorCategoriaPequena[cat] || 0);
+          const liberada = Boolean(libPequena[cat]);
+          const sobraDisponivel = arredondar2(Math.max(0, limite - gastoSalario));
+
+          return {
+            cat,
+            limite,
+            gastoAtual,
+            sobraDisponivel,
+            liberada,
+            perfilKey: 'pequena',
+            detalhePessoa: 'Pequena'
+          };
+        });
     }
 
     const todasCats = new Set([...Object.keys(prevPequeno), ...Object.keys(prevPequena)]);
@@ -907,6 +983,10 @@ export default function App() {
         const gastoSoma = arredondar2(
           (calculos.gastosPorCategoriaPequeno[cat] || 0) + (calculos.gastosPorCategoriaPequena[cat] || 0)
         );
+        const sobraPequeno = libPequeno[cat] ? 0 : arredondar2(Math.max(0, limPequeno - (calculos.gastosSalarioPorCategoriaPequeno[cat] || 0)));
+        const sobraPequena = libPequena[cat] ? 0 : arredondar2(Math.max(0, limPequena - (calculos.gastosSalarioPorCategoriaPequena[cat] || 0)));
+        const sobraSoma = arredondar2(sobraPequeno + sobraPequena);
+
         const quemTem = [];
         if (limPequeno > 0) quemTem.push('Pequeno');
         if (limPequena > 0) quemTem.push('Pequena');
@@ -915,11 +995,14 @@ export default function App() {
           cat,
           limite: limiteSoma,
           gastoAtual: gastoSoma,
+          sobraDisponivel: sobraSoma,
+          liberada: Boolean(libPequeno[cat] || libPequena[cat]),
+          perfilKey: null,
           detalhePessoa: quemTem.join(' + ')
         };
       })
       .filter((item) => item.limite > 0);
-  }, [limitesOrcamento, filtroPessoa, calculos]);
+  }, [limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, calculos]);
 
   const handleSalvarTransacao = async (e) => {
     e.preventDefault();
@@ -1560,12 +1643,12 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {previsoesExibidasDashboard.map(({ cat, limite, gastoAtual, detalhePessoa }) => {
+                  {previsoesExibidasDashboard.map(({ cat, limite, gastoAtual, sobraDisponivel, liberada, perfilKey, detalhePessoa }) => {
                     const percentual = limite > 0 ? (gastoAtual / limite) * 100 : 0;
                     
                     let corBarra = 'bg-emerald-500';
                     let corTexto = 'text-emerald-400';
-                    let statusTexto = 'Dentro do previsto';
+                    let statusTexto = liberada ? 'Sobra liberada no mês' : 'Dentro do previsto';
 
                     if (percentual >= 100) {
                       corBarra = 'bg-rose-500';
@@ -1595,9 +1678,31 @@ export default function App() {
                         <div className="w-full bg-slate-300 dark:bg-slate-700 h-2.5 rounded-full overflow-hidden">
                           <div className={`${corBarra} h-full transition-all duration-500`} style={{ width: `${Math.min(100, percentual)}%` }}></div>
                         </div>
-                        <div className="flex justify-between items-center text-[10px]">
+                        <div className="flex justify-between items-center text-[10px] gap-2">
                           <span className={corTexto}>{statusTexto}</span>
-                          <span className="text-slate-400 font-medium">{percentual.toFixed(0)}% usado</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {modoVisualizacaoDashboard === 'mes' && perfilKey && !liberada && sobraDisponivel > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => alternarLiberacaoSobraMes(mesFiltro, perfilKey, cat, true)}
+                                className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 font-semibold flex items-center gap-1 transition-colors"
+                                title={`Liberar R$ ${sobraDisponivel.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} não utilizados neste mês`}
+                              >
+                                <Unlock className="w-2.5 h-2.5"/> Liberar R$ {sobraDisponivel.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                              </button>
+                            )}
+                            {modoVisualizacaoDashboard === 'mes' && perfilKey && liberada && (
+                              <button
+                                type="button"
+                                onClick={() => alternarLiberacaoSobraMes(mesFiltro, perfilKey, cat, false)}
+                                className="px-2 py-0.5 rounded bg-slate-500/15 hover:bg-slate-500/25 text-slate-300 border border-slate-500/30 font-semibold flex items-center gap-1 transition-colors"
+                                title="Restaurar reserva da previsão neste mês"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5"/> Restaurar
+                              </button>
+                            )}
+                            <span className="text-slate-400 font-medium">{percentual.toFixed(0)}% usado</span>
+                          </div>
                         </div>
                       </div>
                     );
