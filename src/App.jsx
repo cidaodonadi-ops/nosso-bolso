@@ -53,6 +53,8 @@ const ATALHOS_INICIAIS_PADRAO = [
   { label: '🛒 Mercado', descricao: 'Supermercado', categoria: 'Mercado & Casa (Salário)' }
 ];
 
+const ordenarAlfabeticoPt = (a, b) => String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' });
+
 const obterDataHojeISO = () => {
   const hoje = new Date();
   const ano = hoje.getFullYear();
@@ -177,12 +179,12 @@ export default function App() {
       if (!listaSalva.includes('Renda Extra / Serviços (Aporte)')) listaSalva.push('Renda Extra / Serviços (Aporte)');
       if (!listaSalva.includes('Carro')) listaSalva.push('Carro');
       if (!listaSalva.includes('Autofinanciamento (Devolução)')) listaSalva.push('Autofinanciamento (Devolução)');
-      return listaSalva;
+      return [...new Set(listaSalva)].sort(ordenarAlfabeticoPt);
     }
-    return CATEGORIAS_PADRAO;
+    return [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt);
   });
 
-  // Previsões individuais por perfil (uso opcional): { pequeno: { [cat]: valor }, pequena: { [cat]: valor } }
+  // Previsões mensais por perfil: { pequeno: { [cat]: valor }, pequena: { [cat]: valor } }
   const [limitesOrcamento, setLimitesOrcamento] = useState(() => {
     const salvo = localStorage.getItem('nossobolso_limites_orcamento');
     if (salvo) {
@@ -223,8 +225,9 @@ export default function App() {
   });
 
   const [perfilLimiteSelecionado, setPerfilLimiteSelecionado] = useState('pequeno');
-  const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState(CATEGORIAS_PADRAO[0]);
+  const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState(() => [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt)[0]);
   const [valorLimiteInput, setValorLimiteInput] = useState('');
+  const [editandoPrevisaoChave, setEditandoPrevisaoChave] = useState(null);
 
   const [transacoes, setTransacoes] = useState(() => {
     const saved = localStorage.getItem('nossobolso_transacoes');
@@ -306,10 +309,10 @@ export default function App() {
   }, [perfilLogadoKey]);
 
   useEffect(() => {
-    if (filtroPessoa === 'pequeno' || filtroPessoa === 'pequena') {
+    if (!editandoPrevisaoChave && (filtroPessoa === 'pequeno' || filtroPessoa === 'pequena')) {
       setPerfilLimiteSelecionado(filtroPessoa);
     }
-  }, [filtroPessoa]);
+  }, [filtroPessoa, editandoPrevisaoChave]);
 
   const atalhosAtuais = form.pagador === 'pequena' ? atalhosPequena : atalhosPequeno;
 
@@ -403,8 +406,14 @@ export default function App() {
   };
 
   const categoriasOrdenadas = useMemo(() => {
-    return [...categorias].sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
+    return [...new Set(categorias)].sort(ordenarAlfabeticoPt);
   }, [categorias]);
+
+  useEffect(() => {
+    if (categoriasOrdenadas.length > 0 && !categoriasOrdenadas.includes(categoriaSelecionadaLimite)) {
+      setCategoriaSelecionadaLimite(categoriasOrdenadas[0]);
+    }
+  }, [categoriasOrdenadas, categoriaSelecionadaLimite]);
 
   useEffect(() => {
     if (!auth) {
@@ -448,11 +457,12 @@ export default function App() {
             localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(dados.sobrasLiberadas));
           }
           if (dados.categorias && Array.isArray(dados.categorias)) {
-            let catNuvem = dados.categorias;
+            let catNuvem = [...dados.categorias];
             if (!catNuvem.includes('Investimentos / Aportes')) catNuvem.push('Investimentos / Aportes');
             if (!catNuvem.includes('Renda Extra / Serviços (Aporte)')) catNuvem.push('Renda Extra / Serviços (Aporte)');
             if (!catNuvem.includes('Carro')) catNuvem.push('Carro');
             if (!catNuvem.includes('Autofinanciamento (Devolução)')) catNuvem.push('Autofinanciamento (Devolução)');
+            catNuvem = [...new Set(catNuvem)].sort(ordenarAlfabeticoPt);
             setCategorias(catNuvem);
             localStorage.setItem('nossobolso_categorias', JSON.stringify(catNuvem));
           }
@@ -473,7 +483,8 @@ export default function App() {
   }, [usuario]);
 
   const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites, novasSobrasLiberadas) => {
-    localStorage.setItem('nossobolso_categorias', JSON.stringify(novasCategorias));
+    const categoriasOrdenadasParaSalvar = [...new Set(novasCategorias)].sort(ordenarAlfabeticoPt);
+    localStorage.setItem('nossobolso_categorias', JSON.stringify(categoriasOrdenadasParaSalvar));
     if (novosLimites) {
       localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(novosLimites));
     }
@@ -485,7 +496,7 @@ export default function App() {
       try {
         await setDoc(doc(db, "configuracoes", "geral"), {
           perfis: novosPerfis,
-          categorias: novasCategorias,
+          categorias: categoriasOrdenadasParaSalvar,
           limitesOrcamento: novosLimites || limitesOrcamento,
           sobrasLiberadas: novasSobrasLiberadas || sobrasLiberadas,
           atalhosPequeno,
@@ -497,20 +508,40 @@ export default function App() {
     }
   };
 
+  const iniciarEdicaoPrevisao = (perfilAlvo, catKey, valorAtual) => {
+    setPerfilLimiteSelecionado(perfilAlvo);
+    setCategoriaSelecionadaLimite(catKey);
+    const centavos = Math.round(arredondar2(Number(valorAtual || 0)) * 100);
+    setValorLimiteInput(centavos > 0 ? formatarMoedaInput(String(centavos)) : '');
+    setEditandoPrevisaoChave(`${perfilAlvo}::${catKey}`);
+  };
+
+  const cancelarEdicaoPrevisao = () => {
+    setEditandoPrevisaoChave(null);
+    setValorLimiteInput('');
+  };
+
   const handleSalvarLimiteOrcamento = (e) => {
     e.preventDefault();
-    const valNum = Number(parseMoedaInput(valorLimiteInput)) || 0;
+    const valNum = arredondar2(Number(parseMoedaInput(valorLimiteInput)) || 0);
     const novosLimites = {
       pequeno: { ...(limitesOrcamento?.pequeno || {}) },
-      pequena: { ...(limitesOrcamento?.pequena || {}) },
-      [perfilLimiteSelecionado]: {
-        ...((limitesOrcamento && limitesOrcamento[perfilLimiteSelecionado]) || {}),
-        [categoriaSelecionadaLimite]: valNum
-      }
+      pequena: { ...(limitesOrcamento?.pequena || {}) }
     };
+
+    if (valNum > 0) {
+      novosLimites[perfilLimiteSelecionado] = {
+        ...(novosLimites[perfilLimiteSelecionado] || {}),
+        [categoriaSelecionadaLimite]: valNum
+      };
+    } else if (novosLimites[perfilLimiteSelecionado]) {
+      delete novosLimites[perfilLimiteSelecionado][categoriaSelecionadaLimite];
+    }
+
     setLimitesOrcamento(novosLimites);
-    salvarConfiguracoesNaNuvem(perfis, categorias, novosLimites, sobrasLiberadas);
+    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas);
     setValorLimiteInput('');
+    setEditandoPrevisaoChave(null);
   };
 
   const removerLimiteOrcamento = (perfilAlvo, catKey) => {
@@ -521,8 +552,11 @@ export default function App() {
     if (novosLimites[perfilAlvo]) {
       delete novosLimites[perfilAlvo][catKey];
     }
+    if (editandoPrevisaoChave === `${perfilAlvo}::${catKey}`) {
+      cancelarEdicaoPrevisao();
+    }
     setLimitesOrcamento(novosLimites);
-    salvarConfiguracoesNaNuvem(perfis, categorias, novosLimites, sobrasLiberadas);
+    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas);
   };
 
   const alternarLiberacaoSobraMes = (competenciaAlvo, perfilAlvo, catKey, liberar) => {
@@ -547,7 +581,7 @@ export default function App() {
     };
 
     setSobrasLiberadas(novasSobras);
-    salvarConfiguracoesNaNuvem(perfis, categorias, limitesOrcamento, novasSobras);
+    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, novasSobras);
   };
 
   const handleLogin = async (e) => {
@@ -858,7 +892,7 @@ export default function App() {
 
     const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatSalario, previsoesPessoa, liberadasPessoa) => {
       let ajustePrevisoes = 0;
-      const categoriasPrevistas = Object.keys(previsoesPessoa || {});
+      const categoriasPrevistas = Object.keys(previsoesPessoa || {}).sort(ordenarAlfabeticoPt);
 
       categoriasPrevistas.forEach((cat) => {
         const previsaoMensalCat = arredondar2(Number(previsoesPessoa[cat]) || 0);
@@ -929,19 +963,23 @@ export default function App() {
     const prevPequena = limitesOrcamento?.pequena || {};
     const libPequeno = sobrasLiberadas?.[mesFiltro]?.pequeno || {};
     const libPequena = sobrasLiberadas?.[mesFiltro]?.pequena || {};
+    const fator = modoVisualizacaoDashboard === 'ano' ? 12 : 1;
 
     if (filtroPessoa === 'pequeno') {
       return Object.entries(prevPequeno)
         .filter(([, val]) => Number(val) > 0)
+        .sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB))
         .map(([cat, val]) => {
-          const limite = arredondar2(Number(val));
+          const limiteMensal = arredondar2(Number(val));
+          const limite = arredondar2(limiteMensal * fator);
           const gastoAtual = arredondar2(calculos.gastosPorCategoriaPequeno[cat] || 0);
           const gastoSalario = arredondar2(calculos.gastosSalarioPorCategoriaPequeno[cat] || 0);
           const liberada = Boolean(libPequeno[cat]);
-          const sobraDisponivel = arredondar2(Math.max(0, limite - gastoSalario));
+          const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoSalario));
 
           return {
             cat,
+            limiteMensal,
             limite,
             gastoAtual,
             sobraDisponivel,
@@ -955,15 +993,18 @@ export default function App() {
     if (filtroPessoa === 'pequena') {
       return Object.entries(prevPequena)
         .filter(([, val]) => Number(val) > 0)
+        .sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB))
         .map(([cat, val]) => {
-          const limite = arredondar2(Number(val));
+          const limiteMensal = arredondar2(Number(val));
+          const limite = arredondar2(limiteMensal * fator);
           const gastoAtual = arredondar2(calculos.gastosPorCategoriaPequena[cat] || 0);
           const gastoSalario = arredondar2(calculos.gastosSalarioPorCategoriaPequena[cat] || 0);
           const liberada = Boolean(libPequena[cat]);
-          const sobraDisponivel = arredondar2(Math.max(0, limite - gastoSalario));
+          const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoSalario));
 
           return {
             cat,
+            limiteMensal,
             limite,
             gastoAtual,
             sobraDisponivel,
@@ -974,25 +1015,27 @@ export default function App() {
         });
     }
 
-    const todasCats = new Set([...Object.keys(prevPequeno), ...Object.keys(prevPequena)]);
-    return Array.from(todasCats)
+    const todasCats = Array.from(new Set([...Object.keys(prevPequeno), ...Object.keys(prevPequena)])).sort(ordenarAlfabeticoPt);
+    return todasCats
       .map((cat) => {
-        const limPequeno = arredondar2(Number(prevPequeno[cat]) || 0);
-        const limPequena = arredondar2(Number(prevPequena[cat]) || 0);
-        const limiteSoma = arredondar2(limPequeno + limPequena);
+        const limPequenoMensal = arredondar2(Number(prevPequeno[cat]) || 0);
+        const limPequenaMensal = arredondar2(Number(prevPequena[cat]) || 0);
+        const limiteMensalSoma = arredondar2(limPequenoMensal + limPequenaMensal);
+        const limiteSoma = arredondar2(limiteMensalSoma * fator);
         const gastoSoma = arredondar2(
           (calculos.gastosPorCategoriaPequeno[cat] || 0) + (calculos.gastosPorCategoriaPequena[cat] || 0)
         );
-        const sobraPequeno = libPequeno[cat] ? 0 : arredondar2(Math.max(0, limPequeno - (calculos.gastosSalarioPorCategoriaPequeno[cat] || 0)));
-        const sobraPequena = libPequena[cat] ? 0 : arredondar2(Math.max(0, limPequena - (calculos.gastosSalarioPorCategoriaPequena[cat] || 0)));
+        const sobraPequeno = libPequeno[cat] ? 0 : arredondar2(Math.max(0, limPequenoMensal - (calculos.gastosSalarioPorCategoriaPequeno[cat] || 0)));
+        const sobraPequena = libPequena[cat] ? 0 : arredondar2(Math.max(0, limPequenaMensal - (calculos.gastosSalarioPorCategoriaPequena[cat] || 0)));
         const sobraSoma = arredondar2(sobraPequeno + sobraPequena);
 
         const quemTem = [];
-        if (limPequeno > 0) quemTem.push('Pequeno');
-        if (limPequena > 0) quemTem.push('Pequena');
+        if (limPequenoMensal > 0) quemTem.push('Pequeno');
+        if (limPequenaMensal > 0) quemTem.push('Pequena');
 
         return {
           cat,
+          limiteMensal: limiteMensalSoma,
           limite: limiteSoma,
           gastoAtual: gastoSoma,
           sobraDisponivel: sobraSoma,
@@ -1002,7 +1045,7 @@ export default function App() {
         };
       })
       .filter((item) => item.limite > 0);
-  }, [limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, calculos]);
+  }, [limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, calculos, modoVisualizacaoDashboard]);
 
   const handleSalvarTransacao = async (e) => {
     e.preventDefault();
@@ -1258,7 +1301,7 @@ export default function App() {
     if (!novaCategoriaInput.trim()) return;
     const nomeFormatado = novaCategoriaInput.trim();
     if (!categorias.includes(nomeFormatado)) {
-      const novas = [...categorias, nomeFormatado];
+      const novas = [...categorias, nomeFormatado].sort(ordenarAlfabeticoPt);
       setCategorias(novas);
       salvarConfiguracoesNaNuvem(perfis, novas);
     }
@@ -1266,7 +1309,7 @@ export default function App() {
   };
 
   const removerCategoria = (catRemover) => {
-    const novas = categorias.filter(c => c !== catRemover);
+    const novas = categorias.filter(c => c !== catRemover).sort(ordenarAlfabeticoPt);
     setCategorias(novas);
     salvarConfiguracoesNaNuvem(perfis, novas);
   };
@@ -1636,10 +1679,10 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="w-5 h-5 text-amber-400"/>
                     <h3 className="font-bold text-sm sm:text-base">
-                      Previsões & Tetos {filtroPessoa === 'todos' ? '(Soma do Casal)' : filtroPessoa === 'pequeno' ? '(Pequeno)' : '(Pequena)'}
+                      Previsões Mensais {modoVisualizacaoDashboard === 'ano' ? '(Projeção Anual 12x)' : ''} {filtroPessoa === 'todos' ? '(Soma do Casal)' : filtroPessoa === 'pequeno' ? '(Pequeno)' : '(Pequena)'}
                     </h3>
                   </div>
-                  <span className="text-[11px] text-slate-400">Opcional por perfil</span>
+                  <span className="text-[11px] text-slate-400">Ordem alfabética</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -1728,7 +1771,7 @@ export default function App() {
               ) : (
                 <div className="space-y-4">
                   <div className="w-full bg-slate-200 dark:bg-slate-700 h-3.5 rounded-full overflow-hidden flex shadow-inner">
-                    {Object.entries(calculos.gastosPorCategoria).map(([cat, val], idx) => {
+                    {Object.entries(calculos.gastosPorCategoria).sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB)).map(([cat, val], idx) => {
                       const porcentagem = calculos.gastosSalarioTotais > 0 ? (val / calculos.gastosSalarioTotais) * 100 : 0;
                       if (porcentagem <= 0) return null;
                       const cores = [
@@ -1752,7 +1795,7 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-                    {Object.entries(calculos.gastosPorCategoria).sort((a, b) => b[1] - a[1]).map(([cat, val]) => {
+                    {Object.entries(calculos.gastosPorCategoria).sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB)).map(([cat, val]) => {
                       const porcentagem = calculos.gastosSalarioTotais > 0 ? (val / calculos.gastosSalarioTotais) * 100 : 0;
                       return (
                         <div 
@@ -1961,10 +2004,10 @@ export default function App() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                    <AlertTriangle className="w-5 h-5 text-amber-500"/> Previsões Individuais por Perfil
+                    <AlertTriangle className="w-5 h-5 text-amber-500"/> Previsões Mensais por Perfil
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Opcional: cadastre o que cada um quer prever. Quem não cadastrar segue lançando normalmente sem reserva extra.
+                    Valores mensais opcionais por categoria (em ordem alfabética). Você pode calibrar para cima ou para baixo quando quiser.
                   </p>
                 </div>
                 <div className="flex gap-1.5">
@@ -1975,7 +2018,12 @@ export default function App() {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setPerfilLimiteSelecionado(item.id)}
+                      onClick={() => {
+                        setPerfilLimiteSelecionado(item.id);
+                        if (editandoPrevisaoChave && !editandoPrevisaoChave.startsWith(`${item.id}::`)) {
+                          cancelarEdicaoPrevisao();
+                        }
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                         perfilLimiteSelecionado === item.id
                           ? item.id === 'pequeno' ? 'bg-cyan-600 text-white shadow-sm' : 'bg-pink-600 text-white shadow-sm'
@@ -1991,7 +2039,18 @@ export default function App() {
               <form onSubmit={handleSalvarLimiteOrcamento} className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                 <select
                   value={categoriaSelecionadaLimite}
-                  onChange={(e) => setCategoriaSelecionadaLimite(e.target.value)}
+                  onChange={(e) => {
+                    const novaCat = e.target.value;
+                    setCategoriaSelecionadaLimite(novaCat);
+                    const existente = limitesOrcamento?.[perfilLimiteSelecionado]?.[novaCat];
+                    if (existente !== undefined && Number(existente) > 0) {
+                      const centavos = Math.round(arredondar2(Number(existente)) * 100);
+                      setValorLimiteInput(formatarMoedaInput(String(centavos)));
+                      setEditandoPrevisaoChave(`${perfilLimiteSelecionado}::${novaCat}`);
+                    } else if (editandoPrevisaoChave) {
+                      cancelarEdicaoPrevisao();
+                    }
+                  }}
                   className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 >
                   {categoriasOrdenadas.map(cat => (
@@ -1999,19 +2058,33 @@ export default function App() {
                   ))}
                 </select>
                 <input 
-                  type="text" placeholder={`Previsão ${perfilLimiteSelecionado === 'pequeno' ? 'Pequeno' : 'Pequena'} (R$ 0,00)`}
+                  type="text" placeholder={`Valor mensal ${perfilLimiteSelecionado === 'pequeno' ? 'Pequeno' : 'Pequena'} (R$ 0,00)`}
                   value={valorLimiteInput}
                   onChange={(e) => setValorLimiteInput(formatarMoedaInput(e.target.value))}
                   className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 />
-                <button type="submit" className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
-                  Salvar Previsão
-                </button>
+                <div className="flex gap-1.5">
+                  <button type="submit" className="flex-1 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+                    {editandoPrevisaoChave ? 'Atualizar Previsão' : 'Salvar Previsão'}
+                  </button>
+                  {editandoPrevisaoChave && (
+                    <button
+                      type="button"
+                      onClick={cancelarEdicaoPrevisao}
+                      className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-500/15 hover:bg-slate-500/25 text-slate-300 border border-slate-500/30"
+                      title="Cancelar edição"
+                    >
+                      <X className="w-3.5 h-3.5"/>
+                    </button>
+                  )}
+                </div>
               </form>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
                 {['pequeno', 'pequena'].map((pKey) => {
-                  const listaCat = Object.entries(limitesOrcamento?.[pKey] || {}).filter(([, val]) => Number(val) > 0);
+                  const listaCat = Object.entries(limitesOrcamento?.[pKey] || {})
+                    .filter(([, val]) => Number(val) > 0)
+                    .sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB));
                   const somaPerfil = listaCat.reduce((acc, [, val]) => arredondar2(acc + Number(val)), 0);
 
                   return (
@@ -2028,7 +2101,7 @@ export default function App() {
                           {pKey === 'pequeno' ? 'Pequeno' : 'Pequena'}
                         </span>
                         <span className="text-[11px] font-bold text-amber-300">
-                          Total: R$ {somaPerfil.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                          Total Mensal: R$ {somaPerfil.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                         </span>
                       </div>
 
@@ -2037,28 +2110,41 @@ export default function App() {
                           Sem previsão cadastrada (opcional).
                         </p>
                       ) : (
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                          {listaCat.map(([cat, limite]) => (
-                            <div
-                              key={cat}
-                              className={`flex justify-between items-center p-2 rounded-lg border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}
-                            >
-                              <div className="pr-2">
-                                <span className="text-xs font-medium block">{cat}</span>
-                                <span className="text-[11px] font-bold text-amber-400">
-                                  R$ {Number(limite).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => removerLimiteOrcamento(pKey, cat)}
-                                className="text-slate-400 hover:text-rose-500 p-1"
-                                title="Remover previsão"
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                          {listaCat.map(([cat, limite]) => {
+                            const emEdicao = editandoPrevisaoChave === `${pKey}::${cat}`;
+                            return (
+                              <div
+                                key={cat}
+                                className={`flex justify-between items-center p-2 rounded-lg border ${emEdicao ? 'border-amber-500 bg-amber-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}
                               >
-                                <Trash2 className="w-4 h-4"/>
-                              </button>
-                            </div>
-                          ))}
+                                <div className="pr-2">
+                                  <span className="text-xs font-medium block">{cat}</span>
+                                  <span className="text-[11px] font-bold text-amber-400">
+                                    R$ {Number(limite).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} / mês
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => iniciarEdicaoPrevisao(pKey, cat, limite)}
+                                    className="text-slate-400 hover:text-amber-400 p-1"
+                                    title="Calibrar valor da previsão"
+                                  >
+                                    <Edit3 className="w-4 h-4"/>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removerLimiteOrcamento(pKey, cat)}
+                                    className="text-slate-400 hover:text-rose-500 p-1"
+                                    title="Remover previsão"
+                                  >
+                                    <Trash2 className="w-4 h-4"/>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -2067,12 +2153,12 @@ export default function App() {
               </div>
 
               <div className={`p-3 rounded-xl border flex items-center justify-between text-xs ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                <span className="font-semibold text-slate-300">Soma das Previsões do Casal:</span>
+                <span className="font-semibold text-slate-300">Soma das Previsões Mensais do Casal:</span>
                 <span className="font-bold text-amber-400">
                   R$ {(
                     Object.values(limitesOrcamento?.pequeno || {}).reduce((a, b) => arredondar2(a + Number(b || 0)), 0) +
                     Object.values(limitesOrcamento?.pequena || {}).reduce((a, b) => arredondar2(a + Number(b || 0)), 0)
-                  ).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  ).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} / mês
                 </span>
               </div>
             </div>
@@ -2083,7 +2169,7 @@ export default function App() {
                   <Settings className="w-5 h-5 text-blue-500"/> Parâmetros de Salários e VA
                 </h2>
                 <button 
-                  onClick={() => salvarConfiguracoesNaNuvem(perfis, categorias)}
+                  onClick={() => salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas)}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg text-xs shadow-md transition-all flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4"/> Salvar Parâmetros
@@ -2146,7 +2232,7 @@ export default function App() {
             </div>
 
             <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-4`}>
-              <h2 className="text-base sm:text-lg font-bold">Categorias de Gastos</h2>
+              <h2 className="text-base sm:text-lg font-bold">Categorias de Gastos (Ordem Alfabética)</h2>
               
               <form onSubmit={adicionarCategoria} className="flex gap-2">
                 <input 
