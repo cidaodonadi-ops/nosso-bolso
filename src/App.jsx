@@ -29,7 +29,6 @@ try {
 }
 
 const CATEGORIAS_PADRAO = [
-  'Moradia (Aluguel/Condomínio)',
   'Mercado & Casa (Salário)',
   'Mercado & Casa (VA)',
   'Contas da Casa (Luz/Água/Net)',
@@ -61,6 +60,23 @@ const obterDataHojeISO = () => {
   const mes = String(hoje.getMonth() + 1).padStart(2, '0');
   const dia = String(hoje.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
+};
+
+const obterMesAtualISO = () => {
+  const hoje = new Date();
+  const ano = hoje.getFullYear();
+  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+  return `${ano}-${mes}`;
+};
+
+const obterMesAnteriorISO = (mesStr) => {
+  if (!mesStr || !mesStr.includes('-')) return '';
+  const [anoStr, mesNumStr] = mesStr.split('-');
+  const ano = Number(anoStr);
+  const mes = Number(mesNumStr);
+  if (!ano || !mes) return '';
+  const dataAnterior = new Date(ano, mes - 2, 1);
+  return `${dataAnterior.getFullYear()}-${String(dataAnterior.getMonth() + 1).padStart(2, '0')}`;
 };
 
 const formatarDataCurta = (dataStr) => {
@@ -174,12 +190,14 @@ export default function App() {
   const [categorias, setCategorias] = useState(() => {
     const salvo = localStorage.getItem('nossobolso_categorias');
     if (salvo) {
-      const listaSalva = JSON.parse(salvo);
-      if (!listaSalva.includes('Investimentos / Aportes')) listaSalva.push('Investimentos / Aportes');
-      if (!listaSalva.includes('Renda Extra / Serviços (Aporte)')) listaSalva.push('Renda Extra / Serviços (Aporte)');
-      if (!listaSalva.includes('Carro')) listaSalva.push('Carro');
-      if (!listaSalva.includes('Autofinanciamento (Devolução)')) listaSalva.push('Autofinanciamento (Devolução)');
-      return [...new Set(listaSalva)].sort(ordenarAlfabeticoPt);
+      try {
+        const listaSalva = JSON.parse(salvo);
+        if (Array.isArray(listaSalva) && listaSalva.length > 0) {
+          return [...new Set(listaSalva)].sort(ordenarAlfabeticoPt);
+        }
+      } catch (e) {
+        console.error(e);
+      }
     }
     return [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt);
   });
@@ -248,8 +266,8 @@ export default function App() {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 
-  const [mesFiltro, setMesFiltro] = useState('2026-11');
-  const [anoFiltro, setAnoFiltro] = useState('2026');
+  const [mesFiltro, setMesFiltro] = useState(() => obterMesAtualISO());
+  const [anoFiltro, setAnoFiltro] = useState(() => String(new Date().getFullYear()));
   const [filtroCategoriaLancamentos, setFiltroCategoriaLancamentos] = useState('todas');
   const [filtroPessoaLancamentos, setFiltroPessoaLancamentos] = useState('meus');
 
@@ -273,7 +291,7 @@ export default function App() {
   const [mostrandoAddAtalho, setMostrandoAddAtalho] = useState(false);
   const [editandoAtalhosIndex, setEditandoAtalhosIndex] = useState(null);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     descricao: '',
     observacao: '',
     dataAnotacao: obterDataHojeISO(),
@@ -289,8 +307,8 @@ export default function App() {
     diaVencimento: '',
     eAutofinanciamento: false,
     eReceita: false,
-    mesCompetencia: '2026-11'
-  });
+    mesCompetencia: obterMesAtualISO()
+  }));
 
   useEffect(() => {
     try {
@@ -304,7 +322,7 @@ export default function App() {
     if (!editandoTransacao) {
       setForm(prev => ({ ...prev, pagador: perfilLogadoKey }));
     }
-  }, [perfilLogadoKey]);
+  }, [perfilLogadoKey, editandoTransacao]);
 
   useEffect(() => {
     if (!editandoPrevisaoChave && (filtroPessoa === 'pequeno' || filtroPessoa === 'pequena')) {
@@ -337,7 +355,7 @@ export default function App() {
     const atalhoProcessado = {
       label: novoAtalhosLabel.trim(),
       descricao: novoAtalhosLabel.trim().replace(/^[^\w\s]+/, '').trim() || 'Gasto',
-      categoria: form.categoria || categorias[0]
+      categoria: form.categoria || categorias[0] || ''
     };
 
     if (form.pagador === 'pequena') {
@@ -455,12 +473,7 @@ export default function App() {
             localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(dados.sobrasLiberadas));
           }
           if (dados.categorias && Array.isArray(dados.categorias)) {
-            let catNuvem = [...dados.categorias];
-            if (!catNuvem.includes('Investimentos / Aportes')) catNuvem.push('Investimentos / Aportes');
-            if (!catNuvem.includes('Renda Extra / Serviços (Aporte)')) catNuvem.push('Renda Extra / Serviços (Aporte)');
-            if (!catNuvem.includes('Carro')) catNuvem.push('Carro');
-            if (!catNuvem.includes('Autofinanciamento (Devolução)')) catNuvem.push('Autofinanciamento (Devolução)');
-            catNuvem = [...new Set(catNuvem)].sort(ordenarAlfabeticoPt);
+            const catNuvem = [...new Set(dados.categorias)].sort(ordenarAlfabeticoPt);
             setCategorias(catNuvem);
             localStorage.setItem('nossobolso_categorias', JSON.stringify(catNuvem));
           }
@@ -588,7 +601,7 @@ export default function App() {
 
     alternarLiberacaoSobraMes(competenciaAlvo, perfilAlvo, catKey, true);
 
-    const categoriaAporte = categoriasOrdenadas.find(c => c.toLowerCase().includes('investimento') || c.toLowerCase().includes('aporte')) || 'Investimentos / Aportes';
+    const categoriaAporte = categoriasOrdenadas.find(c => c.toLowerCase().includes('investimento') || c.toLowerCase().includes('aporte')) || '';
     const centavos = Math.round(valorLimpo * 100);
 
     setEditandoTransacao(null);
@@ -749,7 +762,7 @@ export default function App() {
   const contasProximasVencimento = useMemo(() => {
     const hoje = new Date();
     const diaAtual = hoje.getDate();
-    const mesAtualStr = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+    const mesAtualStr = obterMesAtualISO();
 
     if (mesFiltro !== mesAtualStr) return [];
 
@@ -1011,104 +1024,131 @@ export default function App() {
   }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
 
   const dadosRelatorio = useMemo(() => {
-    const transacoesPeriodo = transacoes.filter(t => {
-      const matchMes = t.mesCompetencia ? t.mesCompetencia === mesFiltro : (t.data && t.data.startsWith(mesFiltro));
-      return matchMes && !t.eReceita;
-    });
+    const mesAnterior = obterMesAnteriorISO(mesFiltro);
 
-    let totalPequeno = 0;
-    let totalPequena = 0;
-    let totalSalarioPeriodo = 0;
-    let totalVAPeriodo = 0;
-    let totalAportesPeriodo = 0;
-    let total5050Periodo = 0;
-    let totalIndividualPeriodo = 0;
-    let totalReembolsoPeriodo = 0;
+    const resumirCompetencia = (competenciaAlvo) => {
+      const lista = transacoes.filter(t => {
+        const matchMes = t.mesCompetencia ? t.mesCompetencia === competenciaAlvo : (t.data && t.data.startsWith(competenciaAlvo));
+        return matchMes && !t.eReceita;
+      });
 
-    const porCategoriaTodos = {};
-    const porCategoriaFiltrado = {};
+      let totalPequeno = 0;
+      let totalPequena = 0;
+      let totalSalario = 0;
+      let totalVA = 0;
+      let totalAportes = 0;
+      let total5050 = 0;
+      let totalIndividual = 0;
+      let totalReembolso = 0;
+      const porCategoriaFiltrado = {};
 
-    transacoesPeriodo.forEach(t => {
-      const valor = arredondar2(t.valor);
-      const cat = t.categoria || 'Outros';
-      const isAporte = cat.toLowerCase().includes('investimento') || cat.toLowerCase().includes('aporte');
+      lista.forEach(t => {
+        const valor = arredondar2(t.valor);
+        const cat = t.categoria || 'Outros';
+        const isAporte = cat.toLowerCase().includes('investimento') || cat.toLowerCase().includes('aporte');
 
-      if (isAporte) {
-        totalAportesPeriodo = arredondar2(totalAportesPeriodo + valor);
-      }
-
-      if (t.meioPagamento === 'va') {
-        totalVAPeriodo = arredondar2(totalVAPeriodo + valor);
-      } else {
-        totalSalarioPeriodo = arredondar2(totalSalarioPeriodo + valor);
-      }
-
-      let pesoPequeno = 0;
-      let pesoPequena = 0;
-
-      if (t.tipoDivisao === '50/50') {
-        pesoPequeno = arredondar2(valor / 2);
-        pesoPequena = arredondar2(valor / 2);
-        total5050Periodo = arredondar2(total5050Periodo + valor);
-      } else if (t.tipoDivisao === 'reembolso_integral') {
-        totalReembolsoPeriodo = arredondar2(totalReembolsoPeriodo + valor);
-        if (t.pagador === 'pequeno') {
-          pesoPequena = valor;
-        } else {
-          pesoPequeno = valor;
+        if (isAporte) {
+          totalAportes = arredondar2(totalAportes + valor);
         }
-      } else {
-        totalIndividualPeriodo = arredondar2(totalIndividualPeriodo + valor);
-        if (t.pagador === 'pequeno') pesoPequeno = valor;
-        if (t.pagador === 'pequena') pesoPequena = valor;
-      }
 
-      totalPequeno = arredondar2(totalPequeno + pesoPequeno);
-      totalPequena = arredondar2(totalPequena + pesoPequena);
-      porCategoriaTodos[cat] = arredondar2((porCategoriaTodos[cat] || 0) + pesoPequeno + pesoPequena);
+        if (t.meioPagamento === 'va') {
+          totalVA = arredondar2(totalVA + valor);
+        } else {
+          totalSalario = arredondar2(totalSalario + valor);
+        }
 
-      const valorFiltro = filtroPessoa === 'pequeno'
-        ? pesoPequeno
+        let pesoPequeno = 0;
+        let pesoPequena = 0;
+
+        if (t.tipoDivisao === '50/50') {
+          pesoPequeno = arredondar2(valor / 2);
+          pesoPequena = arredondar2(valor / 2);
+          total5050 = arredondar2(total5050 + valor);
+        } else if (t.tipoDivisao === 'reembolso_integral') {
+          totalReembolso = arredondar2(totalReembolso + valor);
+          if (t.pagador === 'pequeno') {
+            pesoPequena = valor;
+          } else {
+            pesoPequeno = valor;
+          }
+        } else {
+          totalIndividual = arredondar2(totalIndividual + valor);
+          if (t.pagador === 'pequeno') pesoPequeno = valor;
+          if (t.pagador === 'pequena') pesoPequena = valor;
+        }
+
+        totalPequeno = arredondar2(totalPequeno + pesoPequeno);
+        totalPequena = arredondar2(totalPequena + pesoPequena);
+
+        const valorFiltro = filtroPessoa === 'pequeno'
+          ? pesoPequeno
+          : filtroPessoa === 'pequena'
+            ? pesoPequena
+            : arredondar2(pesoPequeno + pesoPequena);
+
+        if (valorFiltro > 0) {
+          porCategoriaFiltrado[cat] = arredondar2((porCategoriaFiltrado[cat] || 0) + valorFiltro);
+        }
+      });
+
+      const totalCasal = arredondar2(totalPequeno + totalPequena);
+      const totalEscopo = filtroPessoa === 'pequeno'
+        ? totalPequeno
         : filtroPessoa === 'pequena'
-          ? pesoPequena
-          : arredondar2(pesoPequeno + pesoPequena);
+          ? totalPequena
+          : totalCasal;
 
-      if (valorFiltro > 0) {
-        porCategoriaFiltrado[cat] = arredondar2((porCategoriaFiltrado[cat] || 0) + valorFiltro);
-      }
-    });
+      return {
+        totalPequeno,
+        totalPequena,
+        totalCasal,
+        totalEscopo,
+        totalSalario,
+        totalVA,
+        totalAportes,
+        total5050,
+        totalIndividual,
+        totalReembolso,
+        porCategoriaFiltrado
+      };
+    };
 
-    const totalCasal = arredondar2(totalPequeno + totalPequena);
-    const percPequeno = totalCasal > 0 ? (totalPequeno / totalCasal) * 100 : 0;
-    const percPequena = totalCasal > 0 ? (totalPequena / totalCasal) * 100 : 0;
+    const atual = resumirCompetencia(mesFiltro);
+    const anterior = resumirCompetencia(mesAnterior);
 
-    const totalEscopoAtual = filtroPessoa === 'pequeno'
-      ? totalPequeno
-      : filtroPessoa === 'pequena'
-        ? totalPequena
-        : totalCasal;
+    const percPequeno = atual.totalCasal > 0 ? (atual.totalPequeno / atual.totalCasal) * 100 : 0;
+    const percPequena = atual.totalCasal > 0 ? (atual.totalPequena / atual.totalCasal) * 100 : 0;
 
-    const rankingCategorias = Object.entries(porCategoriaFiltrado)
+    const variacaoValor = arredondar2(atual.totalEscopo - anterior.totalEscopo);
+    const variacaoPercentual = anterior.totalEscopo > 0
+      ? ((atual.totalEscopo - anterior.totalEscopo) / anterior.totalEscopo) * 100
+      : null;
+
+    const rankingCategorias = Object.entries(atual.porCategoriaFiltrado)
       .map(([cat, valor]) => ({
         cat,
         valor,
-        perc: totalEscopoAtual > 0 ? (valor / totalEscopoAtual) * 100 : 0
+        perc: atual.totalEscopo > 0 ? (valor / atual.totalEscopo) * 100 : 0
       }))
       .sort((a, b) => b.valor - a.valor);
 
     return {
-      totalPequeno,
-      totalPequena,
-      totalCasal,
+      mesAnterior,
+      totalPequeno: atual.totalPequeno,
+      totalPequena: atual.totalPequena,
+      totalCasal: atual.totalCasal,
       percPequeno,
       percPequena,
-      totalEscopoAtual,
-      totalSalarioPeriodo,
-      totalVAPeriodo,
-      totalAportesPeriodo,
-      total5050Periodo,
-      totalIndividualPeriodo,
-      totalReembolsoPeriodo,
+      totalEscopoAtual: atual.totalEscopo,
+      totalEscopoAnterior: anterior.totalEscopo,
+      variacaoValor,
+      variacaoPercentual,
+      totalSalarioPeriodo: atual.totalSalario,
+      totalVAPeriodo: atual.totalVA,
+      totalAportesPeriodo: atual.totalAportes,
+      total5050Periodo: atual.total5050,
+      totalIndividualPeriodo: atual.totalIndividual,
+      totalReembolsoPeriodo: atual.totalReembolso,
       rankingCategorias
     };
   }, [transacoes, mesFiltro, filtroPessoa]);
@@ -2082,6 +2122,59 @@ export default function App() {
                 <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
                   Total do Escopo: R$ {dadosRelatorio.totalEscopoAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                 </span>
+              </div>
+
+              {/* Comparativo Mês Atual vs Mês Anterior */}
+              <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
+                    Comparativo Mensal ({mesFiltro} vs {dadosRelatorio.mesAnterior})
+                  </h3>
+                  <span className="text-[11px] text-slate-400">
+                    Escopo: {filtroPessoa === 'todos' ? 'Casal' : filtroPessoa === 'pequeno' ? 'Pequeno' : 'Pequena'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                    <span className="text-[11px] text-slate-400 block">Mês Anterior ({dadosRelatorio.mesAnterior})</span>
+                    <strong className="text-sm sm:text-base font-bold mt-0.5 block">
+                      R$ {dadosRelatorio.totalEscopoAnterior.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </strong>
+                  </div>
+
+                  <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                    <span className="text-[11px] text-slate-400 block">Mês Selecionado ({mesFiltro})</span>
+                    <strong className="text-sm sm:text-base font-bold mt-0.5 block">
+                      R$ {dadosRelatorio.totalEscopoAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </strong>
+                  </div>
+
+                  <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                    <span className="text-[11px] text-slate-400 block">Variação (R$ / %)</span>
+                    {dadosRelatorio.totalEscopoAnterior === 0 && dadosRelatorio.totalEscopoAtual === 0 ? (
+                      <strong className="text-sm font-bold text-slate-400 mt-0.5 block">R$ 0,00 (0,0%)</strong>
+                    ) : (
+                      <strong
+                        className={`text-sm sm:text-base font-bold mt-0.5 block ${
+                          dadosRelatorio.variacaoValor > 0
+                            ? 'text-rose-400'
+                            : dadosRelatorio.variacaoValor < 0
+                              ? 'text-emerald-400'
+                              : 'text-slate-300'
+                        }`}
+                      >
+                        {dadosRelatorio.variacaoValor > 0 ? '+' : ''}
+                        R$ {dadosRelatorio.variacaoValor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{' '}
+                        <span className="text-xs">
+                          ({dadosRelatorio.variacaoPercentual === null
+                            ? 'sem base anterior'
+                            : `${dadosRelatorio.variacaoPercentual > 0 ? '+' : ''}${dadosRelatorio.variacaoPercentual.toFixed(1)}%`})
+                        </span>
+                      </strong>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* Gráfico de Rosca + Proporção Individual vs Casal */}
