@@ -1017,8 +1017,8 @@ export default function App() {
       totalPagoPeloPequenoEm50_50: arredondar2(totalPagoPeloPequenoEm50_50),
       totalPagoPelaPequenaEm50_50: arredondar2(totalPagoPelaPequenaEm50_50),
       totalGasto5050Mes,
-      reembolsoIntegralPequenoRecebe,
-      reembolsoIntegralPequenaRecebe,
+      reembolsoIntegralPequenoRecebe: arredondar2(reembolsoIntegralPequenoRecebe),
+      reembolsoIntegralPequenaRecebe: arredondar2(reembolsoIntegralPequenaRecebe),
       saldoLiquidoPequeno
     };
   }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
@@ -1816,32 +1816,51 @@ export default function App() {
                   </div>
                   <div>
                     <h3 className="font-bold text-sm">Acerto de Contas & Reembolsos (PIX)</h3>
-                    <p className="text-[11px] text-slate-400">Soma das despesas 50/50 e adiantamentos/reembolsos integrais.</p>
+                    <p className="text-[11px] text-slate-400">
+                      Composição de despesas 50/50 e adiantamentos/reembolsos integrais em {mesFiltro}.
+                    </p>
                   </div>
                 </div>
                 <div className="text-left sm:text-right">
-                  <span className="text-[10px] text-slate-400 block">Total Compartilhado ({mesFiltro})</span>
-                  <span className="text-sm font-bold">R$ {calculos.totalGasto5050Mes.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className="text-[10px] text-slate-400 block">Total Bruto em 50/50</span>
+                  <span className="text-sm font-bold">
+                    R$ {calculos.totalGasto5050Mes.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
                 </div>
               </div>
 
-              <div className={`p-3 sm:p-4 rounded-xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-3 ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                <div className="space-y-1">
-                  <span className="text-xs font-semibold text-slate-400 block">Resumo dos Pagamentos do Mês:</span>
-                  <p className="text-xs">• Pago pelo Pequeno (50/50): <strong>R$ {calculos.totalPagoPeloPequenoEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
-                  <p className="text-xs">• Pago pela Pequena (50/50): <strong>R$ {calculos.totalPagoPelaPequenaEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+              <div className={`p-3 sm:p-4 rounded-xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                <div className="space-y-1.5 text-xs">
+                  <span className="font-semibold text-slate-400 block">Detalhamento do Mês:</span>
+                  <p>• Pago pelo Pequeno (50/50): <strong>R$ {calculos.totalPagoPeloPequenoEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+                  <p>• Pago pela Pequena (50/50): <strong>R$ {calculos.totalPagoPelaPequenaEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+                  <p>• Parte ideal de cada um no 50/50: <strong>R$ {(calculos.totalGasto5050Mes / 2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+                  {(calculos.reembolsoIntegralPequenoRecebe > 0 || calculos.reembolsoIntegralPequenaRecebe > 0) && (
+                    <div className="pt-1 border-t border-slate-300/40 dark:border-slate-600/60 space-y-0.5 text-[11px] text-cyan-300">
+                      {calculos.reembolsoIntegralPequenoRecebe > 0 && (
+                        <p>• Adiantado pelo Pequeno (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenoRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+                      )}
+                      {calculos.reembolsoIntegralPequenaRecebe > 0 && (
+                        <p>• Adiantado pela Pequena (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenaRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                <div className="text-left md:text-right border-t md:border-t-0 md:border-l pt-3 md:pt-0 md:pl-6 border-slate-300 dark:border-slate-600 w-full md:w-auto">
+                <div className="text-left md:text-right border-t md:border-t-0 md:border-l pt-3 md:pt-0 md:pl-6 border-slate-300 dark:border-slate-600 w-full md:w-auto space-y-2">
                   {calculos.saldoLiquidoPequeno > 0 ? (
                     <div>
                       <span className="text-[10px] font-semibold text-pink-400 block uppercase">PIX de Acerto Devido</span>
-                      <span className="text-sm sm:text-base font-bold text-pink-300">Pequena faz PIX de R$ {calculos.saldoLiquidoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ao Pequeno</span>
+                      <span className="text-sm sm:text-base font-bold text-pink-300 block">
+                        Pequena faz PIX de R$ {calculos.saldoLiquidoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ao Pequeno
+                      </span>
                     </div>
                   ) : calculos.saldoLiquidoPequeno < 0 ? (
                     <div>
                       <span className="text-[10px] font-semibold text-cyan-400 block uppercase">PIX de Acerto Devido</span>
-                      <span className="text-sm sm:text-base font-bold text-cyan-300">Pequeno faz PIX de R$ {Math.abs(calculos.saldoLiquidoPequeno).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} à Pequena</span>
+                      <span className="text-sm sm:text-base font-bold text-cyan-300 block">
+                        Pequeno faz PIX de R$ {Math.abs(calculos.saldoLiquidoPequeno).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} à Pequena
+                      </span>
                     </div>
                   ) : (
                     <div>
@@ -1849,6 +1868,18 @@ export default function App() {
                       <span className="text-xs sm:text-sm font-bold text-emerald-300">Nenhum PIX pendente entre vocês!</span>
                     </div>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFiltroPessoaLancamentos('todos');
+                      setFiltroCategoriaLancamentos('todas');
+                      setAbaAtiva('lancamentos');
+                    }}
+                    className="text-[11px] font-semibold text-cyan-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    Ver lançamentos do mês para conferir ➔
+                  </button>
                 </div>
               </div>
             </div>
@@ -2124,7 +2155,6 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Comparativo Mês Atual vs Mês Anterior */}
               <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
@@ -2177,7 +2207,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Gráfico de Rosca + Proporção Individual vs Casal */}
               <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-4`}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
@@ -2247,7 +2276,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Origem do Recurso no Mês */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
                   <span className="text-[11px] text-slate-400 font-semibold block">Lançamentos via Salário</span>
@@ -2269,7 +2297,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Proporção Percentual por Categoria */}
               <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
