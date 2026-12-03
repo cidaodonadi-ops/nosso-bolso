@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   PlusCircle, Trash2, Moon, Sun, 
-  PiggyBank, Plane, Wallet, Settings, Mic, MicOff, LogOut, Lock, Mail, Sparkles, PieChart, Users, CheckCircle2, Utensils, Edit3, X, Calendar, ArrowRightLeft, Filter, Fingerprint, KeyRound, Zap, Plus, AlertTriangle, Repeat, BellRing, BarChart3, TrendingUp, Unlock, RotateCcw
+  PiggyBank, Plane, Wallet, Settings, Mic, MicOff, LogOut, Lock, Mail, Sparkles, PieChart, Users, CheckCircle2, Utensils, Edit3, X, Calendar, ArrowRightLeft, Filter, Fingerprint, KeyRound, Zap, Plus, AlertTriangle, Repeat, BellRing, BarChart3, TrendingUp, Unlock, RotateCcw, ChevronDown, ChevronRight, SlidersHorizontal
 } from 'lucide-react';
 
 import { initializeApp } from "firebase/app";
@@ -29,6 +29,7 @@ try {
 }
 
 const CATEGORIAS_PADRAO = [
+  'Moradia',
   'Mercado & Casa (Salário)',
   'Mercado & Casa (VA)',
   'Contas da Casa (Luz/Água/Net)',
@@ -52,7 +53,34 @@ const ATALHOS_INICIAIS_PADRAO = [
   { label: '🛒 Mercado', descricao: 'Supermercado', categoria: 'Mercado & Casa (Salário)' }
 ];
 
+const ESTADOS_COLAPSO_PADRAO = {
+  dashPixDetalhes: false,
+  dashPrevisoes: true,
+  dashCategoriasLista: true,
+  lancAtalhos: false,
+  lancOpcoesAvancadas: false,
+  fixasFiltros: true,
+  relVA: true,
+  relProporcao: true,
+  relCategorias: true,
+  viagensHistorico: true,
+  configPrevisoes: true,
+  configParametros: false,
+  configCategorias: false,
+  configSeguranca: false
+};
+
 const CATEGORIAS_PREVISAO_OCULTAS = ['moradia condomino', 'moradia condômino'];
+
+const eCategoriaMoradiaAluguel = (cat = '') => {
+  const normalizada = String(cat).trim().toLowerCase().replace(/[()]/g, ' ');
+  return normalizada === 'moradia aluguel' || (normalizada.includes('moradia') && normalizada.includes('aluguel'));
+};
+
+const normalizarNomeCategoria = (cat = '') => {
+  if (eCategoriaMoradiaAluguel(cat)) return 'Moradia';
+  return String(cat).trim();
+};
 
 const eCategoriaVA = (cat = '') => {
   const normalizada = String(cat).trim().toLowerCase();
@@ -97,6 +125,14 @@ const obterMesAnteriorISO = (mesStr) => {
   return `${dataAnterior.getFullYear()}-${String(dataAnterior.getMonth() + 1).padStart(2, '0')}`;
 };
 
+const pertenceAoMesCompetencia = (transacao, competenciaAlvo) => {
+  if (!competenciaAlvo) return false;
+  if (transacao.mesCompetencia) {
+    return String(transacao.mesCompetencia).slice(0, 7) === competenciaAlvo;
+  }
+  return Boolean(transacao.data && String(transacao.data).startsWith(competenciaAlvo));
+};
+
 const formatarDataCurta = (dataStr) => {
   if (!dataStr) return '';
   const partes = dataStr.split('-');
@@ -134,9 +170,14 @@ const arredondar2 = (valor) => {
 
 const sanitizarMapaLimites = (mapa = {}) => {
   const limpo = {};
-  Object.entries(mapa || {}).forEach(([cat, val]) => {
-    if (!eCategoriaPrevisaoOculta(cat) && Number(val) > 0) {
-      limpo[cat] = arredondar2(Number(val));
+  Object.entries(mapa || {}).forEach(([catBruta, val]) => {
+    const cat = normalizarNomeCategoria(catBruta);
+    if (!cat || eCategoriaPrevisaoOculta(cat)) return;
+    const num = arredondar2(Number(val));
+    if (num > 0) {
+      limpo[cat] = eCategoriaMoradiaAluguel(catBruta)
+        ? arredondar2((limpo[cat] || 0) + num)
+        : num;
     }
   });
   return limpo;
@@ -220,6 +261,65 @@ const extrairDadosPorVoz = (texto, categorias) => {
   };
 };
 
+function SecaoColapsavel({
+  id,
+  titulo,
+  subtitulo,
+  badge,
+  icone: Icone,
+  aberto,
+  onToggle,
+  modoEscuro,
+  children,
+  className = ''
+}) {
+  return (
+    <section
+      className={`rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md overflow-hidden ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => onToggle(id)}
+        aria-expanded={aberto}
+        className={`w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left transition-colors ${
+          modoEscuro ? 'hover:bg-slate-700/40' : 'hover:bg-slate-50'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          {Icone && (
+            <div className={`p-2.5 rounded-xl shrink-0 ${modoEscuro ? 'bg-slate-700 text-cyan-400' : 'bg-cyan-50 text-cyan-600'}`}>
+              <Icone className="w-5 h-5" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-sm sm:text-base truncate">{titulo}</h3>
+              {badge && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+                  {badge}
+                </span>
+              )}
+            </div>
+            {subtitulo && (
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">{subtitulo}</p>
+            )}
+          </div>
+        </div>
+
+        <div className={`p-1.5 rounded-lg shrink-0 ${modoEscuro ? 'bg-slate-700/70 text-slate-300' : 'bg-slate-100 text-slate-600'}`}>
+          {aberto ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        </div>
+      </button>
+
+      {aberto && (
+        <div className={`px-4 sm:px-5 pb-4 sm:pb-5 pt-1 border-t ${modoEscuro ? 'border-slate-700/70' : 'border-slate-100'}`}>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function App() {
   const [usuario, setUsuario] = useState(null);
   const [carregandoAuth, setCarregandoAuth] = useState(true);
@@ -228,6 +328,43 @@ export default function App() {
   const [erroAuth, setErroAuth] = useState('');
   const [mensagemSucessoAuth, setMensagemSucessoAuth] = useState('');
   const [modoEsqueciSenha, setModoEsqueciSenha] = useState(false);
+
+  const [colapsos, setColapsos] = useState(() => {
+    try {
+      const salvo = localStorage.getItem('nossobolso_ui_collapse');
+      if (salvo) {
+        return { ...ESTADOS_COLAPSO_PADRAO, ...JSON.parse(salvo) };
+      }
+    } catch (e) {
+      console.error("Erro ao ler preferências de colapso", e);
+    }
+    return { ...ESTADOS_COLAPSO_PADRAO };
+  });
+
+  const alternarColapso = (chave) => {
+    setColapsos(prev => {
+      const proximo = { ...prev, [chave]: !prev[chave] };
+      try {
+        localStorage.setItem('nossobolso_ui_collapse', JSON.stringify(proximo));
+      } catch (e) {
+        console.error("Erro ao salvar preferência de colapso", e);
+      }
+      return proximo;
+    });
+  };
+
+  const abrirSecao = (chave) => {
+    setColapsos(prev => {
+      if (prev[chave]) return prev;
+      const proximo = { ...prev, [chave]: true };
+      try {
+        localStorage.setItem('nossobolso_ui_collapse', JSON.stringify(proximo));
+      } catch (e) {
+        console.error("Erro ao salvar preferência de colapso", e);
+      }
+      return proximo;
+    });
+  };
 
   const [perfis, setPerfis] = useState({
     pequeno: { nome: 'Pequeno', salario: '6.000,00', va: '800,00', metaInvestimento: '800,00', emailVinculado: '' },
@@ -254,17 +391,17 @@ export default function App() {
 
   const [categorias, setCategorias] = useState(() => {
     const salvo = localStorage.getItem('nossobolso_categorias');
-    if (salvo) {
+    const base = salvo ? (() => {
       try {
-        const listaSalva = JSON.parse(salvo);
-        if (Array.isArray(listaSalva) && listaSalva.length > 0) {
-          return [...new Set(listaSalva)].sort(ordenarAlfabeticoPt);
-        }
+        const parsed = JSON.parse(salvo);
+        return Array.isArray(parsed) && parsed.length > 0 ? parsed : CATEGORIAS_PADRAO;
       } catch (e) {
-        console.error(e);
+        return CATEGORIAS_PADRAO;
       }
-    }
-    return [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt);
+    })() : CATEGORIAS_PADRAO;
+
+    const limpas = [...new Set([...base, 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
+    return limpas;
   });
 
   const [limitesOrcamento, setLimitesOrcamento] = useState(() => {
@@ -331,7 +468,12 @@ export default function App() {
     const saved = localStorage.getItem('nossobolso_transacoes');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const lista = JSON.parse(saved);
+        if (!Array.isArray(lista)) return [];
+        return lista.map(t => ({
+          ...t,
+          categoria: normalizarNomeCategoria(t.categoria || 'Outros')
+        }));
       } catch (e) {
         return [];
       }
@@ -442,7 +584,7 @@ export default function App() {
     const atalhoProcessado = {
       label: novoAtalhosLabel.trim(),
       descricao: novoAtalhosLabel.trim().replace(/^[^\w\s]+/, '').trim() || 'Gasto',
-      categoria: form.categoria || categorias[0] || ''
+      categoria: normalizarNomeCategoria(form.categoria) || categorias[0] || ''
     };
 
     if (form.pagador === 'pequena') {
@@ -475,10 +617,11 @@ export default function App() {
   };
 
   const iniciarEdicaoAtalho = (index, atalho) => {
+    abrirSecao('lancAtalhos');
     setEditandoAtalhosIndex(index);
     setNovoAtalhosLabel(atalho.label);
     if (atalho.categoria) {
-      setForm(prev => ({ ...prev, categoria: atalho.categoria }));
+      setForm(prev => ({ ...prev, categoria: normalizarNomeCategoria(atalho.categoria) }));
     }
     setMostrandoAddAtalho(true);
   };
@@ -509,7 +652,7 @@ export default function App() {
   };
 
   const categoriasOrdenadas = useMemo(() => {
-    return [...new Set(categorias)].sort(ordenarAlfabeticoPt);
+    return [...new Set([...categorias, 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
   }, [categorias]);
 
   const categoriasPrevisaoDisponiveis = useMemo(() => {
@@ -543,38 +686,62 @@ export default function App() {
       try {
         const querySnapshot = await getDocs(collection(db, "transacoes"));
         const lista = [];
-        querySnapshot.forEach((doc) => {
-          lista.push({ id: doc.id, ...doc.data() });
+        const migracoesTransacoes = [];
+
+        querySnapshot.forEach((docSnap) => {
+          const rawData = docSnap.data();
+          const categoriaOriginal = rawData.categoria || 'Outros';
+          const categoriaNormalizada = normalizarNomeCategoria(categoriaOriginal);
+
+          if (eCategoriaMoradiaAluguel(categoriaOriginal) && docSnap.id) {
+            migracoesTransacoes.push(
+              updateDoc(doc(db, "transacoes", docSnap.id), { categoria: categoriaNormalizada }).catch(err => console.error(err))
+            );
+          }
+
+          lista.push({
+            id: docSnap.id,
+            ...rawData,
+            categoria: categoriaNormalizada
+          });
         });
+
+        if (migracoesTransacoes.length > 0) {
+          await Promise.all(migracoesTransacoes);
+        }
+
         setTransacoes(lista);
+        localStorage.setItem('nossobolso_transacoes', JSON.stringify(lista));
+
+        let perfisCarregados = perfis;
+        let limitesCarregados = { pequeno: {}, pequena: {} };
+        let porMesCarregado = {};
+        let sobrasCarregadas = {};
+        let categoriasCarregadas = [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt);
 
         const configDoc = await getDoc(doc(db, "configuracoes", "geral"));
         if (configDoc.exists()) {
           const dados = configDoc.data();
-          if (dados.perfis) setPerfis(dados.perfis);
+          if (dados.perfis) {
+            perfisCarregados = dados.perfis;
+            setPerfis(dados.perfis);
+          }
           if (dados.limitesOrcamento) {
-            const normalizadoLimites = ('pequeno' in dados.limitesOrcamento || 'pequena' in dados.limitesOrcamento)
+            limitesCarregados = ('pequeno' in dados.limitesOrcamento || 'pequena' in dados.limitesOrcamento)
               ? {
                   pequeno: sanitizarMapaLimites(dados.limitesOrcamento.pequeno),
                   pequena: sanitizarMapaLimites(dados.limitesOrcamento.pequena)
                 }
               : { pequeno: sanitizarMapaLimites(dados.limitesOrcamento), pequena: {} };
-            setLimitesOrcamento(normalizadoLimites);
-            localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(normalizadoLimites));
           }
           if (dados.previsoesPorMes) {
-            const normalizadoPorMes = sanitizarPrevisoesPorMes(dados.previsoesPorMes);
-            setPrevisoesPorMes(normalizadoPorMes);
-            localStorage.setItem('nossobolso_previsoes_por_mes', JSON.stringify(normalizadoPorMes));
+            porMesCarregado = sanitizarPrevisoesPorMes(dados.previsoesPorMes);
           }
           if (dados.sobrasLiberadas && typeof dados.sobrasLiberadas === 'object') {
-            setSobrasLiberadas(dados.sobrasLiberadas);
-            localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(dados.sobrasLiberadas));
+            sobrasCarregadas = dados.sobrasLiberadas;
           }
           if (dados.categorias && Array.isArray(dados.categorias)) {
-            const catNuvem = [...new Set(dados.categorias)].sort(ordenarAlfabeticoPt);
-            setCategorias(catNuvem);
-            localStorage.setItem('nossobolso_categorias', JSON.stringify(catNuvem));
+            categoriasCarregadas = [...new Set([...dados.categorias, 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
           }
           if (dados.atalhosPequeno && Array.isArray(dados.atalhosPequeno)) {
             setAtalhosPequeno(dados.atalhosPequeno);
@@ -585,6 +752,24 @@ export default function App() {
             localStorage.setItem('nossobolso_atalhos_pequena', JSON.stringify(dados.atalhosPequena));
           }
         }
+
+        setLimitesOrcamento(limitesCarregados);
+        setPrevisoesPorMes(porMesCarregado);
+        setSobrasLiberadas(sobrasCarregadas);
+        setCategorias(categoriasCarregadas);
+
+        localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(limitesCarregados));
+        localStorage.setItem('nossobolso_previsoes_por_mes', JSON.stringify(porMesCarregado));
+        localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(sobrasCarregadas));
+        localStorage.setItem('nossobolso_categorias', JSON.stringify(categoriasCarregadas));
+
+        await setDoc(doc(db, "configuracoes", "geral"), {
+          perfis: perfisCarregados,
+          categorias: categoriasCarregadas,
+          limitesOrcamento: limitesCarregados,
+          previsoesPorMes: porMesCarregado,
+          sobrasLiberadas: sobrasCarregadas
+        }, { merge: true });
       } catch (e) {
         console.error("Erro ao carregar do Firestore", e);
       }
@@ -593,7 +778,7 @@ export default function App() {
   }, [usuario]);
 
   const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites, novasSobrasLiberadas, novasPrevisoesPorMes) => {
-    const categoriasOrdenadasParaSalvar = [...new Set(novasCategorias)].sort(ordenarAlfabeticoPt);
+    const categoriasOrdenadasParaSalvar = [...new Set([...(novasCategorias || categorias), 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
     const limitesSanitizados = novosLimites
       ? {
           pequeno: sanitizarMapaLimites(novosLimites.pequeno),
@@ -604,22 +789,23 @@ export default function App() {
           pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
         };
     const porMesSanitizado = sanitizarPrevisoesPorMes(novasPrevisoesPorMes || previsoesPorMes);
+    const sobrasParaSalvar = novasSobrasLiberadas || sobrasLiberadas;
 
     localStorage.setItem('nossobolso_categorias', JSON.stringify(categoriasOrdenadasParaSalvar));
     localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(limitesSanitizados));
     localStorage.setItem('nossobolso_previsoes_por_mes', JSON.stringify(porMesSanitizado));
-    if (novasSobrasLiberadas) {
-      localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(novasSobrasLiberadas));
+    if (sobrasParaSalvar) {
+      localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(sobrasParaSalvar));
     }
     
     if (db && usuario) {
       try {
         await setDoc(doc(db, "configuracoes", "geral"), {
-          perfis: novosPerfis,
+          perfis: novosPerfis || perfis,
           categorias: categoriasOrdenadasParaSalvar,
           limitesOrcamento: limitesSanitizados,
           previsoesPorMes: porMesSanitizado,
-          sobrasLiberadas: novasSobrasLiberadas || sobrasLiberadas,
+          sobrasLiberadas: sobrasParaSalvar,
           atalhosPequeno,
           atalhosPequena
         }, { merge: true });
@@ -636,18 +822,21 @@ export default function App() {
   };
 
   const iniciarEdicaoPrevisao = (perfilAlvo, catKey, valorAtual, mesEspecifico = null) => {
-    if (eCategoriaPrevisaoOculta(catKey)) return;
+    const catLimpa = normalizarNomeCategoria(catKey);
+    if (!catLimpa || eCategoriaPrevisaoOculta(catLimpa)) return;
+    abrirSecao('configPrevisoes');
     setPerfilLimiteSelecionado(perfilAlvo);
-    setCategoriaSelecionadaLimite(catKey);
+    setCategoriaSelecionadaLimite(catLimpa);
     const centavos = Math.round(arredondar2(Number(valorAtual || 0)) * 100);
     setValorLimiteInput(centavos > 0 ? formatarMoedaInput(String(centavos)) : '');
     if (mesEspecifico) {
       setEscopoPrevisao('mes_unico');
       setMesPrevisaoAlvo(mesEspecifico);
-      setEditandoPrevisaoChave(`${perfilAlvo}::${catKey}::${mesEspecifico}`);
+      setMesPrevisaoFim(mesEspecifico);
+      setEditandoPrevisaoChave(`${perfilAlvo}::${catLimpa}::${mesEspecifico}`);
     } else {
       setEscopoPrevisao('padrao');
-      setEditandoPrevisaoChave(`${perfilAlvo}::${catKey}::padrao`);
+      setEditandoPrevisaoChave(`${perfilAlvo}::${catLimpa}::padrao`);
     }
   };
 
@@ -656,9 +845,10 @@ export default function App() {
     setValorLimiteInput('');
   };
 
-  const handleSalvarLimiteOrcamento = (e) => {
+  const handleSalvarLimiteOrcamento = async (e) => {
     e.preventDefault();
-    if (eCategoriaPrevisaoOculta(categoriaSelecionadaLimite)) return;
+    const catLimpa = normalizarNomeCategoria(categoriaSelecionadaLimite);
+    if (!catLimpa || eCategoriaPrevisaoOculta(catLimpa)) return;
 
     const valNum = arredondar2(Number(parseMoedaInput(valorLimiteInput)) || 0);
     const novosLimites = {
@@ -669,14 +859,15 @@ export default function App() {
 
     if (escopoPrevisao === 'padrao') {
       if (valNum > 0) {
-        novosLimites[perfilLimiteSelecionado][categoriaSelecionadaLimite] = valNum;
+        novosLimites[perfilLimiteSelecionado][catLimpa] = valNum;
       } else {
-        delete novosLimites[perfilLimiteSelecionado][categoriaSelecionadaLimite];
+        delete novosLimites[perfilLimiteSelecionado][catLimpa];
       }
     } else {
+      const mesInicial = mesPrevisaoAlvo || mesFiltro;
       const mesesAlvo = escopoPrevisao === 'mes_unico'
-        ? [mesPrevisaoAlvo || mesFiltro]
-        : listarMesesIntervalo(mesPrevisaoAlvo, mesPrevisaoFim);
+        ? [mesInicial]
+        : listarMesesIntervalo(mesInicial, mesPrevisaoFim || mesInicial);
 
       mesesAlvo.forEach((m) => {
         if (!m) return;
@@ -684,16 +875,11 @@ export default function App() {
           pequeno: sanitizarMapaLimites(novasPorMes[m]?.pequeno),
           pequena: sanitizarMapaLimites(novasPorMes[m]?.pequena)
         };
-        const baseCat = novosLimites[perfilLimiteSelecionado]?.[categoriaSelecionadaLimite];
 
         if (valNum > 0) {
-          if (baseCat !== undefined && arredondar2(baseCat) === valNum) {
-            delete mapaMes[perfilLimiteSelecionado][categoriaSelecionadaLimite];
-          } else {
-            mapaMes[perfilLimiteSelecionado][categoriaSelecionadaLimite] = valNum;
-          }
+          mapaMes[perfilLimiteSelecionado][catLimpa] = valNum;
         } else {
-          delete mapaMes[perfilLimiteSelecionado][categoriaSelecionadaLimite];
+          delete mapaMes[perfilLimiteSelecionado][catLimpa];
         }
 
         if (Object.keys(mapaMes.pequeno).length === 0 && Object.keys(mapaMes.pequena).length === 0) {
@@ -704,19 +890,25 @@ export default function App() {
       });
     }
 
+    const limitesFinais = {
+      pequeno: sanitizarMapaLimites(novosLimites.pequeno),
+      pequena: sanitizarMapaLimites(novosLimites.pequena)
+    };
     const porMesFinal = sanitizarPrevisoesPorMes(novasPorMes);
-    setLimitesOrcamento(novosLimites);
+
+    setLimitesOrcamento(limitesFinais);
     setPrevisoesPorMes(porMesFinal);
-    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas, porMesFinal);
+    await salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesFinais, sobrasLiberadas, porMesFinal);
     setValorLimiteInput('');
     setEditandoPrevisaoChave(null);
   };
 
-  const removerLimiteOrcamento = (perfilAlvo, catKey, mesEspecifico = null) => {
+  const removerLimiteOrcamento = async (perfilAlvo, catKey, mesEspecifico = null) => {
+    const catLimpa = normalizarNomeCategoria(catKey);
     if (mesEspecifico) {
       const novasPorMes = sanitizarPrevisoesPorMes(previsoesPorMes);
       if (novasPorMes[mesEspecifico]?.[perfilAlvo]) {
-        delete novasPorMes[mesEspecifico][perfilAlvo][catKey];
+        delete novasPorMes[mesEspecifico][perfilAlvo][catLimpa];
         if (
           Object.keys(novasPorMes[mesEspecifico].pequeno || {}).length === 0 &&
           Object.keys(novasPorMes[mesEspecifico].pequena || {}).length === 0
@@ -724,11 +916,11 @@ export default function App() {
           delete novasPorMes[mesEspecifico];
         }
       }
-      if (editandoPrevisaoChave === `${perfilAlvo}::${catKey}::${mesEspecifico}`) {
+      if (editandoPrevisaoChave === `${perfilAlvo}::${catLimpa}::${mesEspecifico}`) {
         cancelarEdicaoPrevisao();
       }
       setPrevisoesPorMes(novasPorMes);
-      salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, novasPorMes);
+      await salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, novasPorMes);
       return;
     }
 
@@ -737,25 +929,26 @@ export default function App() {
       pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
     };
     if (novosLimites[perfilAlvo]) {
-      delete novosLimites[perfilAlvo][catKey];
+      delete novosLimites[perfilAlvo][catLimpa];
     }
-    if (editandoPrevisaoChave === `${perfilAlvo}::${catKey}::padrao`) {
+    if (editandoPrevisaoChave === `${perfilAlvo}::${catLimpa}::padrao`) {
       cancelarEdicaoPrevisao();
     }
     setLimitesOrcamento(novosLimites);
-    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas, previsoesPorMes);
+    await salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas, previsoesPorMes);
   };
 
   const alternarLiberacaoSobraMes = (competenciaAlvo, perfilAlvo, catKey, liberar) => {
-    if (eCategoriaPrevisaoOculta(catKey)) return;
+    const catLimpa = normalizarNomeCategoria(catKey);
+    if (eCategoriaPrevisaoOculta(catLimpa)) return;
     const atualMes = sobrasLiberadas?.[competenciaAlvo] || {};
     const atualPerfil = atualMes?.[perfilAlvo] || {};
     const proximoPerfil = { ...atualPerfil };
 
     if (liberar) {
-      proximoPerfil[catKey] = true;
+      proximoPerfil[catLimpa] = true;
     } else {
-      delete proximoPerfil[catKey];
+      delete proximoPerfil[catLimpa];
     }
 
     const proximoMes = {
@@ -773,19 +966,20 @@ export default function App() {
   };
 
   const liberarEAportarSobraMes = (competenciaAlvo, perfilAlvo, catKey, valorSobra) => {
-    if (eCategoriaPrevisaoOculta(catKey)) return;
+    const catLimpa = normalizarNomeCategoria(catKey);
+    if (eCategoriaPrevisaoOculta(catLimpa)) return;
     const valorLimpo = arredondar2(Number(valorSobra) || 0);
     if (valorLimpo <= 0) return;
 
-    alternarLiberacaoSobraMes(competenciaAlvo, perfilAlvo, catKey, true);
+    alternarLiberacaoSobraMes(competenciaAlvo, perfilAlvo, catLimpa, true);
 
     const categoriaAporte = categoriasOrdenadas.find(c => c.toLowerCase().includes('investimento') || c.toLowerCase().includes('aporte')) || '';
     const centavos = Math.round(valorLimpo * 100);
 
     setEditandoTransacao(null);
     setForm({
-      descricao: `Aporte sobra previsão - ${catKey}`,
-      observacao: `Liberado de ${catKey} (${competenciaAlvo})`,
+      descricao: `Aporte sobra previsão - ${catLimpa}`,
+      observacao: `Liberado de ${catLimpa} (${competenciaAlvo})`,
       dataAnotacao: obterDataHojeISO(),
       valor: formatarMoedaInput(String(centavos)),
       modoValor: 'fixo',
@@ -879,9 +1073,9 @@ export default function App() {
 
   const transacoesDoMes = useMemo(() => {
     return transacoes.filter(t => {
-      const matchMes = t.mesCompetencia ? t.mesCompetencia === mesFiltro : (t.data && t.data.startsWith(mesFiltro));
-      if (!matchMes) return false;
-      if (filtroCategoriaLancamentos !== 'todas' && t.categoria !== filtroCategoriaLancamentos) return false;
+      if (!pertenceAoMesCompetencia(t, mesFiltro)) return false;
+      const catTransacao = normalizarNomeCategoria(t.categoria || 'Outros');
+      if (filtroCategoriaLancamentos !== 'todas' && catTransacao !== normalizarNomeCategoria(filtroCategoriaLancamentos)) return false;
       return true;
     });
   }, [transacoes, mesFiltro, filtroCategoriaLancamentos]);
@@ -926,8 +1120,7 @@ export default function App() {
 
   const contasFixasDoMes = useMemo(() => {
     return transacoes.filter(t => {
-      const matchMes = t.mesCompetencia ? t.mesCompetencia === mesFiltro : (t.data && t.data.startsWith(mesFiltro));
-      if (!matchMes || !t.eFixoRecorrente) return false;
+      if (!pertenceAoMesCompetencia(t, mesFiltro) || !t.eFixoRecorrente) return false;
       if (filtroPessoa !== 'todos' && t.pagador !== filtroPessoa && t.tipoDivisao !== '50/50') return false;
       return true;
     });
@@ -957,9 +1150,18 @@ export default function App() {
     });
   }, [transacoesDoMes, mesFiltro, filtroPessoa]);
 
+  const lancamentosCaixinhaViagem = useMemo(() => {
+    return transacoes.filter(t => {
+      const catItem = normalizarNomeCategoria(t.categoria || 'Outros');
+      if (!catItem.includes('Férias / 13º')) return false;
+      if (filtroPessoa !== 'todos' && t.pagador !== filtroPessoa) return false;
+      return true;
+    });
+  }, [transacoes, filtroPessoa]);
+
   const transacoesDoAno = useMemo(() => {
     return transacoes.filter(t => {
-      const anoTransacao = t.mesCompetencia ? t.mesCompetencia.split('-')[0] : (t.data ? t.data.split('-')[0] : '');
+      const anoTransacao = t.mesCompetencia ? String(t.mesCompetencia).split('-')[0] : (t.data ? String(t.data).split('-')[0] : '');
       if (anoTransacao !== anoFiltro) return false;
       return true;
     });
@@ -998,11 +1200,9 @@ export default function App() {
     let gastosPrevisaoPorCategoriaPequeno = {};
     let gastosPrevisaoPorCategoriaPequena = {};
 
-    transacoes.forEach(t => {
-      if (t.categoria && t.categoria.includes('Férias / 13º') && t.eReceita) {
-        if (filtroPessoa === 'todos' || t.pagador === filtroPessoa) {
-          caixinhaViagens += arredondar2(t.valor);
-        }
+    lancamentosCaixinhaViagem.forEach(t => {
+      if (t.eReceita) {
+        caixinhaViagens = arredondar2(caixinhaViagens + arredondar2(t.valor));
       }
     });
 
@@ -1028,8 +1228,8 @@ export default function App() {
     transacoesDashboardAtivas.forEach(t => {
       if (t.eReceita) return;
       const valorOriginal = arredondar2(t.valor);
-      const cat = t.categoria || 'Outros';
-      const isVA = t.meioPagamento === 'va';
+      const cat = normalizarNomeCategoria(t.categoria || 'Outros');
+      const isVA = t.meioPagamento === 'va' || eCategoriaVA(cat);
 
       if (t.eAutofinanciamento || cat.includes('Autofinanciamento')) {
         totalAutofinanciamentoMes += valorOriginal;
@@ -1238,7 +1438,7 @@ export default function App() {
       reembolsoIntegralPequenaRecebe: arredondar2(reembolsoIntegralPequenaRecebe),
       saldoLiquidoPequeno
     };
-  }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, previsoesPorMes, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
+  }, [transacoes, lancamentosCaixinhaViagem, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, previsoesPorMes, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
 
   const dadosRelatorio = useMemo(() => {
     const mesAnterior = obterMesAnteriorISO(mesFiltro);
@@ -1246,10 +1446,7 @@ export default function App() {
     const vaBasePequenaMensal = arredondar2(Number(parseMoedaInput(perfis.pequena.va)) || 0);
 
     const resumirCompetencia = (competenciaAlvo) => {
-      const lista = transacoes.filter(t => {
-        const matchMes = t.mesCompetencia ? t.mesCompetencia === competenciaAlvo : (t.data && t.data.startsWith(competenciaAlvo));
-        return matchMes && !t.eReceita;
-      });
+      const lista = transacoes.filter(t => pertenceAoMesCompetencia(t, competenciaAlvo) && !t.eReceita);
 
       let totalPequeno = 0;
       let totalPequena = 0;
@@ -1265,7 +1462,8 @@ export default function App() {
 
       lista.forEach(t => {
         const valor = arredondar2(t.valor);
-        const cat = t.categoria || 'Outros';
+        const cat = normalizarNomeCategoria(t.categoria || 'Outros');
+        const isVA = t.meioPagamento === 'va' || eCategoriaVA(cat);
         const isAporte = cat.toLowerCase().includes('investimento') || cat.toLowerCase().includes('aporte');
 
         if (isAporte) {
@@ -1292,7 +1490,7 @@ export default function App() {
           if (t.pagador === 'pequena') pesoPequena = valor;
         }
 
-        if (t.meioPagamento === 'va') {
+        if (isVA) {
           totalVA = arredondar2(totalVA + valor);
           vaGastoPequeno = arredondar2(vaGastoPequeno + pesoPequeno);
           vaGastoPequena = arredondar2(vaGastoPequena + pesoPequena);
@@ -1503,6 +1701,15 @@ export default function App() {
       .filter((item) => item.limite > 0);
   }, [limitesOrcamento, previsoesPorMes, sobrasLiberadas, mesFiltro, filtroPessoa, calculos, modoVisualizacaoDashboard]);
 
+  const resumoPrevisoesDashboard = useMemo(() => {
+    const total = previsoesExibidasDashboard.length;
+    const dentro = previsoesExibidasDashboard.filter((item) => item.limite > 0 && (item.gastoAtual / item.limite) < 1).length;
+    const sobraTotal = arredondar2(
+      previsoesExibidasDashboard.reduce((acc, item) => acc + (item.liberada ? 0 : item.sobraDisponivel), 0)
+    );
+    return { total, dentro, sobraTotal };
+  }, [previsoesExibidasDashboard]);
+
   const ajustesMesSelecionadoLista = useMemo(() => {
     const mapaMes = previsoesPorMes?.[mesFiltro];
     if (!mapaMes || typeof mapaMes !== 'object') return [];
@@ -1538,6 +1745,7 @@ export default function App() {
       return;
     }
 
+    const categoriaFinal = normalizarNomeCategoria(form.categoria);
     const valorNumerico = arredondar2(parseFloat(parseMoedaInput(form.valor)));
     if (!form.descricao || isNaN(valorNumerico)) return;
 
@@ -1558,7 +1766,7 @@ export default function App() {
         observacao: observacaoLimpa,
         data: dataAnotacaoFinal,
         valor: valorNumerico,
-        categoria: form.categoria,
+        categoria: categoriaFinal,
         pagador: form.pagador,
         tipoDivisao: form.tipoDivisao,
         meioPagamento: form.meioPagamento,
@@ -1621,7 +1829,7 @@ export default function App() {
         let strMes = String(dataParcela.getMonth() + 1).padStart(2, '0');
         let competenciaParcela = `${strAno}-${strMes}`;
         
-        const isAutofin = form.categoria === 'Autofinanciamento (Devolução)';
+        const isAutofin = categoriaFinal === 'Autofinanciamento (Devolução)';
         const descricaoFinal = isParcelado && numRepeticoes > 1
           ? `${form.descricao} (${i + 1}/${numRepeticoes})` 
           : form.descricao;
@@ -1632,7 +1840,7 @@ export default function App() {
           descricao: descricaoFinal,
           observacao: observacaoLimpa,
           valor: valorPorMes,
-          categoria: form.categoria,
+          categoria: categoriaFinal,
           pagador: form.pagador,
           tipoDivisao: form.tipoDivisao,
           meioPagamento: form.meioPagamento,
@@ -1692,6 +1900,12 @@ export default function App() {
   const iniciarEdicaoTransacao = (t) => {
     setEditandoTransacao(t);
     const descLimpa = t.eFixoRecorrente ? t.descricao : t.descricao.replace(/\s*\(\d+\/\d+\)$/, '');
+    const temOpcaoAvancada = Boolean(
+      t.observacao || t.diaVencimento || t.eFixoRecorrente || (t.parcelas && t.parcelas > 1) || t.meioPagamento === 'va'
+    );
+    if (temOpcaoAvancada) {
+      abrirSecao('lancOpcoesAvancadas');
+    }
     
     setForm({
       descricao: descLimpa,
@@ -1699,7 +1913,7 @@ export default function App() {
       dataAnotacao: t.data || obterDataHojeISO(),
       valor: formatarMoedaInput(String(Math.round(t.valor * 100))),
       modoValor: 'fixo',
-      categoria: t.categoria || '',
+      categoria: normalizarNomeCategoria(t.categoria || ''),
       pagador: t.pagador || perfilLogadoKey,
       tipoDivisao: t.tipoDivisao || 'individual',
       meioPagamento: t.meioPagamento || 'salario',
@@ -1779,8 +1993,8 @@ export default function App() {
   const adicionarCategoria = (e) => {
     e.preventDefault();
     if (!novaCategoriaInput.trim()) return;
-    const nomeFormatado = novaCategoriaInput.trim();
-    if (!categorias.includes(nomeFormatado)) {
+    const nomeFormatado = normalizarNomeCategoria(novaCategoriaInput.trim());
+    if (nomeFormatado && !categorias.includes(nomeFormatado)) {
       const novas = [...categorias, nomeFormatado].sort(ordenarAlfabeticoPt);
       setCategorias(novas);
       salvarConfiguracoesNaNuvem(perfis, novas);
@@ -1789,6 +2003,10 @@ export default function App() {
   };
 
   const removerCategoria = (catRemover) => {
+    if (catRemover === 'Moradia') {
+      alert("A categoria 'Moradia' é base do sistema e não pode ser removida.");
+      return;
+    }
     const novas = categorias.filter(c => c !== catRemover).sort(ordenarAlfabeticoPt);
     setCategorias(novas);
     salvarConfiguracoesNaNuvem(perfis, novas);
@@ -1819,7 +2037,7 @@ export default function App() {
         valor: extraido.valorFormatado || prev.valor,
         pagador: extraido.pagador || prev.pagador,
         tipoDivisao: extraido.tipoDivisao || prev.tipoDivisao,
-        categoria: extraido.categoria || prev.categoria
+        categoria: extraido.categoria ? normalizarNomeCategoria(extraido.categoria) : prev.categoria
       }));
     };
 
@@ -1934,17 +2152,13 @@ export default function App() {
       ? calculos.vaDisponivelPequena
       : calculos.vaDisponivelCasal;
 
-  const gastoVAExibido = filtroPessoa === 'pequeno'
-    ? calculos.gastosPequenoVA
-    : filtroPessoa === 'pequena'
-      ? calculos.gastosPequenaVA
-      : calculos.vaGastoCasal;
+  const resumoPixCurto = calculos.saldoLiquidoPequeno > 0
+    ? `Pequena faz PIX de R$ ${calculos.saldoLiquidoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ao Pequeno`
+    : calculos.saldoLiquidoPequeno < 0
+      ? `Pequeno faz PIX de R$ ${Math.abs(calculos.saldoLiquidoPequeno).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} à Pequena`
+      : 'Contas acertadas • Sem PIX pendente';
 
-  const baseVAExibido = filtroPessoa === 'pequeno'
-    ? calculos.vaBasePequeno
-    : filtroPessoa === 'pequena'
-      ? calculos.vaBasePequena
-      : calculos.vaBaseCasal;
+  const categoriasOrdenadasDash = Object.entries(calculos.gastosPorCategoria).sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB));
 
   return (
     <div className={`min-h-screen ${modoEscuro ? 'bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-800'} transition-colors duration-200 font-sans pb-12`}>
@@ -1959,22 +2173,15 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {abaAtiva === 'dashboard' ? (
-            modoVisualizacaoDashboard === 'mes' ? (
-              <input 
-                type="month" value={mesFiltro} onChange={(e) => setMesFiltro(e.target.value)}
-                className={`text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg border font-medium ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-              />
-            ) : (
-              <select 
-                value={anoFiltro} onChange={(e) => setAnoFiltro(e.target.value)}
-                className={`text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg border font-medium ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-              >
-                <option value="2025">2025</option>
-                <option value="2026">2026</option>
-                <option value="2027">2027</option>
-              </select>
-            )
+          {abaAtiva === 'dashboard' && modoVisualizacaoDashboard === 'ano' ? (
+            <select 
+              value={anoFiltro} onChange={(e) => setAnoFiltro(e.target.value)}
+              className={`text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg border font-medium ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+            >
+              <option value="2025">2025</option>
+              <option value="2026">2026</option>
+              <option value="2027">2027</option>
+            </select>
           ) : (
             <input 
               type="month" value={mesFiltro} onChange={(e) => setMesFiltro(e.target.value)}
@@ -2111,67 +2318,47 @@ export default function App() {
               </div>
             )}
 
-            <div className={`p-4 sm:p-5 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-3 border-l-4 border-l-cyan-500`}>
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 sm:p-3 bg-cyan-100 text-cyan-600 rounded-xl shrink-0">
-                    <ArrowRightLeft className="w-5 h-5 sm:w-6 sm:h-6"/>
+            <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md border-l-4 border-l-cyan-500`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="p-2.5 bg-cyan-100 text-cyan-600 rounded-xl shrink-0">
+                    <ArrowRightLeft className="w-5 h-5"/>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-sm">Acerto de Contas & Reembolsos (PIX)</h3>
-                    <p className="text-[11px] text-slate-400">
-                      Composição de despesas 50/50 e adiantamentos/reembolsos integrais em {mesFiltro}.
-                    </p>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase text-cyan-400 block">PIX de Acerto ({mesFiltro})</span>
+                    <p className="font-bold text-xs sm:text-sm truncate">{resumoPixCurto}</p>
                   </div>
                 </div>
-                <div className="text-left sm:text-right">
-                  <span className="text-[10px] text-slate-400 block">Total Bruto em 50/50</span>
-                  <span className="text-sm font-bold">
-                    R$ {calculos.totalGasto5050Mes.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                </div>
+
+                <button
+                  type="button"
+                  onClick={() => alternarColapso('dashPixDetalhes')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 self-start sm:self-auto shrink-0 ${
+                    modoEscuro ? 'bg-slate-700 hover:bg-slate-600 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {colapsos.dashPixDetalhes ? <ChevronDown className="w-3.5 h-3.5"/> : <ChevronRight className="w-3.5 h-3.5"/>}
+                  {colapsos.dashPixDetalhes ? 'Ocultar composição' : 'Ver composição'}
+                </button>
               </div>
 
-              <div className={`p-3 sm:p-4 rounded-xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                <div className="space-y-1.5 text-xs">
-                  <span className="font-semibold text-slate-400 block">Detalhamento do Mês:</span>
-                  <p>• Pago pelo Pequeno (50/50): <strong>R$ {calculos.totalPagoPeloPequenoEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
-                  <p>• Pago pela Pequena (50/50): <strong>R$ {calculos.totalPagoPelaPequenaEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
-                  <p>• Parte ideal de cada um no 50/50: <strong>R$ {(calculos.totalGasto5050Mes / 2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
-                  {(calculos.reembolsoIntegralPequenoRecebe > 0 || calculos.reembolsoIntegralPequenaRecebe > 0) && (
-                    <div className="pt-1 border-t border-slate-300/40 dark:border-slate-600/60 space-y-0.5 text-[11px] text-cyan-300">
-                      {calculos.reembolsoIntegralPequenoRecebe > 0 && (
-                        <p>• Adiantado pelo Pequeno (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenoRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
-                      )}
-                      {calculos.reembolsoIntegralPequenaRecebe > 0 && (
-                        <p>• Adiantado pela Pequena (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenaRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="text-left md:text-right border-t md:border-t-0 md:border-l pt-3 md:pt-0 md:pl-6 border-slate-300 dark:border-slate-600 w-full md:w-auto space-y-2">
-                  {calculos.saldoLiquidoPequeno > 0 ? (
-                    <div>
-                      <span className="text-[10px] font-semibold text-pink-400 block uppercase">PIX de Acerto Devido</span>
-                      <span className="text-sm sm:text-base font-bold text-pink-300 block">
-                        Pequena faz PIX de R$ {calculos.saldoLiquidoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ao Pequeno
-                      </span>
-                    </div>
-                  ) : calculos.saldoLiquidoPequeno < 0 ? (
-                    <div>
-                      <span className="text-[10px] font-semibold text-cyan-400 block uppercase">PIX de Acerto Devido</span>
-                      <span className="text-sm sm:text-base font-bold text-cyan-300 block">
-                        Pequeno faz PIX de R$ {Math.abs(calculos.saldoLiquidoPequeno).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} à Pequena
-                      </span>
-                    </div>
-                  ) : (
-                    <div>
-                      <span className="text-[10px] font-semibold text-emerald-400 block uppercase">Contas Acertadas</span>
-                      <span className="text-xs sm:text-sm font-bold text-emerald-300">Nenhum PIX pendente entre vocês!</span>
-                    </div>
-                  )}
-
+              {colapsos.dashPixDetalhes && (
+                <div className={`mt-3 pt-3 border-t ${modoEscuro ? 'border-slate-700' : 'border-slate-200'} flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs`}>
+                  <div className="space-y-1">
+                    <p>• Pago pelo Pequeno (50/50): <strong>R$ {calculos.totalPagoPeloPequenoEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                    <p>• Pago pela Pequena (50/50): <strong>R$ {calculos.totalPagoPelaPequenaEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                    <p>• Parte ideal de cada um no 50/50: <strong>R$ {(calculos.totalGasto5050Mes / 2).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                    {(calculos.reembolsoIntegralPequenoRecebe > 0 || calculos.reembolsoIntegralPequenaRecebe > 0) && (
+                      <div className="pt-1 text-[11px] text-cyan-300 space-y-0.5">
+                        {calculos.reembolsoIntegralPequenoRecebe > 0 && (
+                          <p>• Adiantado pelo Pequeno (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenoRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                        )}
+                        {calculos.reembolsoIntegralPequenaRecebe > 0 && (
+                          <p>• Adiantado pela Pequena (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenaRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -2179,12 +2366,12 @@ export default function App() {
                       setFiltroCategoriaLancamentos('todas');
                       setAbaAtiva('lancamentos');
                     }}
-                    className="text-[11px] font-semibold text-cyan-400 hover:underline inline-flex items-center gap-1"
+                    className="text-[11px] font-semibold text-cyan-400 hover:underline shrink-0"
                   >
-                    Ver lançamentos do mês para conferir ➔
+                    Conferir lançamentos do mês ➔
                   </button>
                 </div>
-              </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
@@ -2197,15 +2384,12 @@ export default function App() {
                 <p className="text-base sm:text-xl font-bold mt-1">R$ {calculos.totalAlimentacaoConsolidado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               </div>
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-emerald-500`}>
-                <p className="text-[11px] sm:text-xs text-emerald-400 font-semibold">
-                  Saldo VA {filtroPessoa === 'pequeno' ? '(Pequeno)' : filtroPessoa === 'pequena' ? '(Pequena)' : '(Casal)'}
+                <p className="text-[11px] sm:text-xs text-emerald-400 font-semibold flex items-center gap-1">
+                  <Utensils className="w-3 h-3"/> Saldo VA
                 </p>
-                <p className={`text-sm sm:text-lg font-bold mt-1 ${saldoVAExibido < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                <p className={`text-base sm:text-xl font-bold mt-1 ${saldoVAExibido < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                   R$ {saldoVAExibido.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  Usado R$ {gastoVAExibido.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} de R$ {baseVAExibido.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                </span>
               </div>
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-cyan-500`}>
                 <p className="text-[11px] sm:text-xs text-cyan-500 font-semibold">Livre Pequeno</p>
@@ -2217,59 +2401,18 @@ export default function App() {
               </div>
             </div>
 
-            <div className={`p-4 sm:p-5 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-3`}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Utensils className="w-4 h-4 text-emerald-400"/>
-                  <h3 className="font-bold text-xs sm:text-sm">
-                    Saldo de VA por Perfil {modoVisualizacaoDashboard === 'ano' ? `(Projeção Anual 12x • ${anoFiltro})` : `(${mesFiltro})`}
-                  </h3>
-                </div>
-                <span className="text-[11px] text-slate-400">Sem previsão de VA</span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequeno' ? 'border-cyan-500/60 bg-cyan-500/10' : 'border-cyan-500/25 bg-cyan-500/5'} space-y-1.5`}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-cyan-400">Saldo VA — Pequeno</span>
-                    <span className={`text-sm font-bold ${calculos.vaDisponivelPequeno < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                      R$ {calculos.vaDisponivelPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-[11px] text-slate-400">
-                    <span>Base: R$ {calculos.vaBasePequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                    <span>Gasto VA: R$ {calculos.gastosPequenoVA.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                </div>
-
-                <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequena' ? 'border-pink-500/60 bg-pink-500/10' : 'border-pink-500/25 bg-pink-500/5'} space-y-1.5`}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-pink-400">Saldo VA — Pequena</span>
-                    <span className={`text-sm font-bold ${calculos.vaDisponivelPequena < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                      R$ {calculos.vaDisponivelPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-[11px] text-slate-400">
-                    <span>Base: R$ {calculos.vaBasePequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                    <span>Gasto VA: R$ {calculos.gastosPequenaVA.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
             {previsoesExibidasDashboard.length > 0 && (
-              <div className={`p-4 sm:p-5 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-3`}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-5 h-5 text-amber-400"/>
-                    <h3 className="font-bold text-sm sm:text-base">
-                      Previsões {modoVisualizacaoDashboard === 'mes' ? `(${mesFiltro})` : `(Projeção Anual 12x • ${anoFiltro})`} {filtroPessoa === 'todos' ? '(Soma do Casal)' : filtroPessoa === 'pequeno' ? '(Pequeno)' : '(Pequena)'}
-                    </h3>
-                  </div>
-                  <span className="text-[11px] text-slate-400">Ordem alfabética</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <SecaoColapsavel
+                id="dashPrevisoes"
+                titulo={`Previsões ${modoVisualizacaoDashboard === 'mes' ? `(${mesFiltro})` : `(Projeção Anual 12x • ${anoFiltro})`}`}
+                subtitulo={`${resumoPrevisoesDashboard.dentro}/${resumoPrevisoesDashboard.total} dentro da meta • Sobra livre: R$ ${resumoPrevisoesDashboard.sobraTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+                badge={filtroPessoa === 'todos' ? 'Casal' : filtroPessoa === 'pequeno' ? 'Pequeno' : 'Pequena'}
+                icone={AlertTriangle}
+                aberto={Boolean(colapsos.dashPrevisoes)}
+                onToggle={alternarColapso}
+                modoEscuro={modoEscuro}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                   {previsoesExibidasDashboard.map(({ cat, limite, gastoAtual, sobraDisponivel, liberada, temOverrideMes, perfilKey, detalhePessoa }) => {
                     const percentual = limite > 0 ? (gastoAtual / limite) * 100 : 0;
                     
@@ -2350,27 +2493,40 @@ export default function App() {
                     );
                   })}
                 </div>
-              </div>
+              </SecaoColapsavel>
             )}
 
             <div className={`p-4 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-4`}>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <PieChart className="w-5 h-5 text-cyan-500"/>
                   <h3 className="font-bold text-sm sm:text-base">Distribuição por Categoria (Salário)</h3>
                 </div>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-500">
-                  Total: R$ {calculos.gastosSalarioTotais.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-500">
+                    Total: R$ {calculos.gastosSalarioTotais.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  {categoriasOrdenadasDash.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => alternarColapso('dashCategoriasLista')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 ${
+                        modoEscuro ? 'bg-slate-700 hover:bg-slate-600 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {colapsos.dashCategoriasLista ? <ChevronDown className="w-3.5 h-3.5"/> : <ChevronRight className="w-3.5 h-3.5"/>}
+                      {colapsos.dashCategoriasLista ? 'Recolher lista' : 'Mostrar lista'}
+                    </button>
+                  )}
+                </div>
               </div>
-              <p className="text-[11px] text-slate-400">💡 Dica: Clique em qualquer categoria abaixo para filtrar instantaneamente os lançamentos dela.</p>
 
-              {Object.keys(calculos.gastosPorCategoria).length === 0 ? (
+              {categoriasOrdenadasDash.length === 0 ? (
                 <p className="text-xs text-slate-400 italic py-6 text-center">Nenhum gasto registrado para este período.</p>
               ) : (
                 <div className="space-y-4">
                   <div className="w-full bg-slate-200 dark:bg-slate-700 h-3.5 rounded-full overflow-hidden flex shadow-inner">
-                    {Object.entries(calculos.gastosPorCategoria).sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB)).map(([cat, val], idx) => {
+                    {categoriasOrdenadasDash.map(([cat, val], idx) => {
                       const porcentagem = calculos.gastosSalarioTotais > 0 ? (val / calculos.gastosSalarioTotais) * 100 : 0;
                       if (porcentagem <= 0) return null;
                       const cores = [
@@ -2393,27 +2549,32 @@ export default function App() {
                     })}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-                    {Object.entries(calculos.gastosPorCategoria).sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB)).map(([cat, val]) => {
-                      const porcentagem = calculos.gastosSalarioTotais > 0 ? (val / calculos.gastosSalarioTotais) * 100 : 0;
-                      return (
-                        <div 
-                          key={cat} 
-                          onClick={() => {
-                            setFiltroCategoriaLancamentos(cat);
-                            setAbaAtiva('lancamentos');
-                          }}
-                          className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${modoEscuro ? 'bg-slate-700/30 border-slate-700 hover:bg-slate-700/60 hover:border-cyan-500/50' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 hover:border-cyan-500'}`}
-                        >
-                          <span className="text-xs font-semibold text-ellipsis overflow-hidden pr-2">{cat}</span>
-                          <div className="text-right shrink-0">
-                            <span className="text-xs font-bold block">R$ {val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                            <span className="text-[10px] text-cyan-400 font-semibold">{porcentagem.toFixed(1)}% ➔</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  {colapsos.dashCategoriasLista && (
+                    <>
+                      <p className="text-[11px] text-slate-400">💡 Dica: Clique em qualquer categoria abaixo para filtrar instantaneamente os lançamentos dela.</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                        {categoriasOrdenadasDash.map(([cat, val]) => {
+                          const porcentagem = calculos.gastosSalarioTotais > 0 ? (val / calculos.gastosSalarioTotais) * 100 : 0;
+                          return (
+                            <div 
+                              key={cat} 
+                              onClick={() => {
+                                setFiltroCategoriaLancamentos(cat);
+                                setAbaAtiva('lancamentos');
+                              }}
+                              className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${modoEscuro ? 'bg-slate-700/30 border-slate-700 hover:bg-slate-700/60 hover:border-cyan-500/50' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 hover:border-cyan-500'}`}
+                            >
+                              <span className="text-xs font-semibold text-ellipsis overflow-hidden pr-2">{cat}</span>
+                              <div className="text-right shrink-0">
+                                <span className="text-xs font-bold block">R$ {val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                <span className="text-[10px] text-cyan-400 font-semibold">{porcentagem.toFixed(1)}% ➔</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -2491,12 +2652,44 @@ export default function App() {
                 )}
               </div>
             </div>
+
+            <SecaoColapsavel
+              id="fixasFiltros"
+              titulo="Acesso Rápido por Perfil nas Contas Fixas"
+              subtitulo="Altere o escopo ativo de visualização para conferir fixas individuais ou do casal"
+              badge={filtroPessoa === 'todos' ? 'Casal' : filtroPessoa === 'pequeno' ? 'Pequeno' : 'Pequena'}
+              icone={SlidersHorizontal}
+              aberto={Boolean(colapsos.fixasFiltros)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="flex flex-wrap gap-2 pt-2">
+                {[
+                  { id: 'pequeno', label: 'Apenas Pequeno' },
+                  { id: 'pequena', label: 'Apenas Pequena' },
+                  { id: 'todos', label: 'Casal (Ambos)' }
+                ].map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setFiltroPessoa(item.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      filtroPessoa === item.id
+                        ? 'bg-cyan-600 text-white'
+                        : modoEscuro ? 'bg-slate-700 text-slate-300 hover:bg-slate-600' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </SecaoColapsavel>
           </div>
         )}
 
         {abaAtiva === 'relatorios' && (
           <div className="space-y-4">
-            <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-5`}>
+            <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-4`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <div className="p-3 bg-indigo-100 text-indigo-600 rounded-xl">
@@ -2514,107 +2707,98 @@ export default function App() {
                 </span>
               </div>
 
-              <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
-                    Saldo de VA por Perfil ({mesFiltro})
-                  </h3>
-                  <span className="text-[11px] text-emerald-400 font-semibold">
-                    Saldo Casal: R$ {dadosRelatorio.vaSaldoCasal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                  </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className="text-[11px] text-slate-400 block">Mês Anterior ({dadosRelatorio.mesAnterior})</span>
+                  <strong className="text-sm sm:text-base font-bold mt-0.5 block">
+                    R$ {dadosRelatorio.totalEscopoAnterior.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </strong>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequeno' ? 'border-cyan-500/60 bg-cyan-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'} space-y-1`}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-cyan-400">Pequeno</span>
-                      <span className={`font-bold ${dadosRelatorio.vaSaldoPequeno < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                        Saldo: R$ {dadosRelatorio.vaSaldoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-[11px] text-slate-400">
-                      <span>Base: R$ {dadosRelatorio.vaBasePequenoMensal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                      <span>Gasto: R$ {dadosRelatorio.vaGastoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  </div>
+                <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className="text-[11px] text-slate-400 block">Mês Selecionado ({mesFiltro})</span>
+                  <strong className="text-sm sm:text-base font-bold mt-0.5 block">
+                    R$ {dadosRelatorio.totalEscopoAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </strong>
+                </div>
 
-                  <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequena' ? 'border-pink-500/60 bg-pink-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'} space-y-1`}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-pink-400">Pequena</span>
-                      <span className={`font-bold ${dadosRelatorio.vaSaldoPequena < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                        Saldo: R$ {dadosRelatorio.vaSaldoPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className="text-[11px] text-slate-400 block">Variação (R$ / %)</span>
+                  {dadosRelatorio.totalEscopoAnterior === 0 && dadosRelatorio.totalEscopoAtual === 0 ? (
+                    <strong className="text-sm font-bold text-slate-400 mt-0.5 block">R$ 0,00 (0,0%)</strong>
+                  ) : (
+                    <strong
+                      className={`text-sm sm:text-base font-bold mt-0.5 block ${
+                        dadosRelatorio.variacaoValor > 0
+                          ? 'text-rose-400'
+                          : dadosRelatorio.variacaoValor < 0
+                            ? 'text-emerald-400'
+                            : 'text-slate-300'
+                      }`}
+                    >
+                      {dadosRelatorio.variacaoValor > 0 ? '+' : ''}
+                      R$ {dadosRelatorio.variacaoValor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{' '}
+                      <span className="text-xs">
+                        ({dadosRelatorio.variacaoPercentual === null
+                          ? 'sem base anterior'
+                          : `${dadosRelatorio.variacaoPercentual > 0 ? '+' : ''}${dadosRelatorio.variacaoPercentual.toFixed(1)}%`})
                       </span>
-                    </div>
-                    <div className="flex justify-between text-[11px] text-slate-400">
-                      <span>Base: R$ {dadosRelatorio.vaBasePequenaMensal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                      <span>Gasto: R$ {dadosRelatorio.vaGastoPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                    </div>
+                    </strong>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <SecaoColapsavel
+              id="relVA"
+              titulo="Apuração Completa do VA por Perfil"
+              subtitulo={`Saldo Casal: R$ ${dadosRelatorio.vaSaldoCasal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} • Gasto no período: R$ ${dadosRelatorio.totalVAPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+              badge={mesFiltro}
+              icone={Utensils}
+              aberto={Boolean(colapsos.relVA)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequeno' ? 'border-cyan-500/60 bg-cyan-500/10' : modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-1`}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-cyan-400">Pequeno</span>
+                    <span className={`font-bold ${dadosRelatorio.vaSaldoPequeno < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      Saldo: R$ {dadosRelatorio.vaSaldoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span>Base: R$ {dadosRelatorio.vaBasePequenoMensal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    <span>Gasto: R$ {dadosRelatorio.vaGastoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                  </div>
+                </div>
+
+                <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequena' ? 'border-pink-500/60 bg-pink-500/10' : modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-1`}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-pink-400">Pequena</span>
+                    <span className={`font-bold ${dadosRelatorio.vaSaldoPequena < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      Saldo: R$ {dadosRelatorio.vaSaldoPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span>Base: R$ {dadosRelatorio.vaBasePequenaMensal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    <span>Gasto: R$ {dadosRelatorio.vaGastoPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                   </div>
                 </div>
               </div>
+            </SecaoColapsavel>
 
-              <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
-                    Comparativo Mensal ({mesFiltro} vs {dadosRelatorio.mesAnterior})
-                  </h3>
-                  <span className="text-[11px] text-slate-400">
-                    Escopo: {filtroPessoa === 'todos' ? 'Casal' : filtroPessoa === 'pequeno' ? 'Pequeno' : 'Pequena'}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
-                    <span className="text-[11px] text-slate-400 block">Mês Anterior ({dadosRelatorio.mesAnterior})</span>
-                    <strong className="text-sm sm:text-base font-bold mt-0.5 block">
-                      R$ {dadosRelatorio.totalEscopoAnterior.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </strong>
-                  </div>
-
-                  <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
-                    <span className="text-[11px] text-slate-400 block">Mês Selecionado ({mesFiltro})</span>
-                    <strong className="text-sm sm:text-base font-bold mt-0.5 block">
-                      R$ {dadosRelatorio.totalEscopoAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </strong>
-                  </div>
-
-                  <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
-                    <span className="text-[11px] text-slate-400 block">Variação (R$ / %)</span>
-                    {dadosRelatorio.totalEscopoAnterior === 0 && dadosRelatorio.totalEscopoAtual === 0 ? (
-                      <strong className="text-sm font-bold text-slate-400 mt-0.5 block">R$ 0,00 (0,0%)</strong>
-                    ) : (
-                      <strong
-                        className={`text-sm sm:text-base font-bold mt-0.5 block ${
-                          dadosRelatorio.variacaoValor > 0
-                            ? 'text-rose-400'
-                            : dadosRelatorio.variacaoValor < 0
-                              ? 'text-emerald-400'
-                              : 'text-slate-300'
-                        }`}
-                      >
-                        {dadosRelatorio.variacaoValor > 0 ? '+' : ''}
-                        R$ {dadosRelatorio.variacaoValor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{' '}
-                        <span className="text-xs">
-                          ({dadosRelatorio.variacaoPercentual === null
-                            ? 'sem base anterior'
-                            : `${dadosRelatorio.variacaoPercentual > 0 ? '+' : ''}${dadosRelatorio.variacaoPercentual.toFixed(1)}%`})
-                        </span>
-                      </strong>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-4`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
-                    Proporção do Casal (Peso Real no Orçamento)
-                  </h3>
-                  <span className="text-[11px] text-slate-400">
-                    Total Casal: R$ {dadosRelatorio.totalCasal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
+            <SecaoColapsavel
+              id="relProporcao"
+              titulo="Proporção do Casal e Composição"
+              subtitulo={`Pequeno ${dadosRelatorio.percPequeno.toFixed(0)}% • Pequena ${dadosRelatorio.percPequena.toFixed(0)}% • Aportes: R$ ${dadosRelatorio.totalAportesPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+              badge={`R$ ${dadosRelatorio.totalCasal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+              icone={Users}
+              aberto={Boolean(colapsos.relProporcao)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="space-y-4 pt-2">
                 <div className="flex flex-col sm:flex-row items-center gap-6">
                   <div className="relative w-32 h-32 rounded-full shrink-0 flex items-center justify-center shadow-inner" style={{ background: gradienteRoscaCasal }}>
                     <div className={`w-20 h-20 rounded-full flex flex-col items-center justify-center text-center ${modoEscuro ? 'bg-slate-800' : 'bg-white'}`}>
@@ -2657,98 +2841,551 @@ export default function App() {
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
-                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
                         <span className="text-slate-400 block text-[10px]">Individual</span>
                         <strong className="text-xs">R$ {dadosRelatorio.totalIndividualPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
                       </div>
-                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
                         <span className="text-amber-400 block text-[10px]">Divisão 50/50</span>
                         <strong className="text-xs">R$ {dadosRelatorio.total5050Periodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
                       </div>
-                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}>
+                      <div className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
                         <span className="text-cyan-400 block text-[10px]">Reembolso PIX</span>
                         <strong className="text-xs">R$ {dadosRelatorio.totalReembolsoPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
                       </div>
                     </div>
                   </div>
                 </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className={`p-3.5 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                    <span className="text-[11px] text-slate-400 font-semibold block">Lançamentos via Salário</span>
+                    <span className="text-base font-bold mt-1 block">
+                      R$ {dadosRelatorio.totalSalarioPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className={`p-3.5 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                    <span className="text-[11px] text-amber-400 font-semibold block">Lançamentos via VA</span>
+                    <span className="text-base font-bold mt-1 block">
+                      R$ {dadosRelatorio.totalVAPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className={`p-3.5 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                    <span className="text-[11px] text-emerald-400 font-semibold block">Aportes / Investimentos</span>
+                    <span className="text-base font-bold text-emerald-400 mt-1 block">
+                      R$ {dadosRelatorio.totalAportesPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
               </div>
+            </SecaoColapsavel>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                  <span className="text-[11px] text-slate-400 font-semibold block">Lançamentos via Salário</span>
-                  <span className="text-base font-bold mt-1 block">
-                    R$ {dadosRelatorio.totalSalarioPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                  <span className="text-[11px] text-amber-400 font-semibold block">Lançamentos via VA</span>
-                  <span className="text-base font-bold mt-1 block">
-                    R$ {dadosRelatorio.totalVAPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                  <span className="text-[11px] text-emerald-400 font-semibold block">Aportes / Investimentos</span>
-                  <span className="text-base font-bold text-emerald-400 mt-1 block">
-                    R$ {dadosRelatorio.totalAportesPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              </div>
-
-              <div className={`p-4 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
-                    Proporção por Categoria ({filtroPessoa === 'todos' ? 'Casal' : filtroPessoa === 'pequeno' ? 'Pequeno' : 'Pequena'})
-                  </h3>
-                  <span className="text-[11px] text-slate-400">% do total do escopo</span>
-                </div>
-
-                <div className="space-y-3">
-                  {dadosRelatorio.rankingCategorias.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic">Nenhum dado para exibir neste mês e filtro.</p>
-                  ) : (
-                    dadosRelatorio.rankingCategorias.map(({ cat, valor, perc }) => (
-                      <div key={cat} className="space-y-1">
-                        <div className="flex justify-between items-center text-xs gap-2">
-                          <span className="font-semibold truncate">{cat}</span>
-                          <span className="font-bold shrink-0">
-                            R$ {valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} • <span className="text-cyan-400">{perc.toFixed(1)}%</span>
-                          </span>
-                        </div>
-                        <div className="w-full h-2 rounded-full bg-slate-300 dark:bg-slate-700 overflow-hidden">
-                          <div className="h-full bg-indigo-500 transition-all duration-500" style={{ width: `${Math.min(100, perc)}%` }}></div>
-                        </div>
+            <SecaoColapsavel
+              id="relCategorias"
+              titulo="Ranking Proporcional por Categoria"
+              subtitulo={`${dadosRelatorio.rankingCategorias.length} categoria(s) no escopo selecionado`}
+              badge="% do escopo"
+              icone={PieChart}
+              aberto={Boolean(colapsos.relCategorias)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="space-y-3 pt-2">
+                {dadosRelatorio.rankingCategorias.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic">Nenhum dado para exibir neste mês e filtro.</p>
+                ) : (
+                  dadosRelatorio.rankingCategorias.map(({ cat, valor, perc }) => (
+                    <div key={cat} className="space-y-1">
+                      <div className="flex justify-between items-center text-xs gap-2">
+                        <span className="font-semibold truncate">{cat}</span>
+                        <span className="font-bold shrink-0">
+                          R$ {valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} • <span className="text-cyan-400">{perc.toFixed(1)}%</span>
+                        </span>
                       </div>
-                    ))
-                  )}
-                </div>
+                      <div className="w-full h-2 rounded-full bg-slate-300 dark:bg-slate-700 overflow-hidden">
+                        <div className="h-full bg-indigo-500 transition-all duration-500" style={{ width: `${Math.min(100, perc)}%` }}></div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
-            </div>
+            </SecaoColapsavel>
           </div>
         )}
 
         {abaAtiva === 'viagens' && (
-          <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md`}>
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-3 bg-emerald-100 text-emerald-600 rounded-xl">
-                <Plane className="w-6 h-6"/>
+          <div className="space-y-4">
+            <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md`}>
+              <div className="flex items-center gap-3 mb-3">
+                <div className="p-3 bg-emerald-100 text-emerald-600 rounded-xl">
+                  <Plane className="w-6 h-6"/>
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold">Caixinha de Viagem / Férias</h2>
+                  <p className="text-xs text-slate-400">Acúmulo de reservas para viagens e 13º/férias.</p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-bold">Caixinha de Viagem / Férias</h2>
-                <p className="text-xs text-slate-400">Acúmulo de reservas para viagens e 13º/férias.</p>
-              </div>
+              <p className="text-xl font-bold text-emerald-600 mt-4">Total Acumulado: R$ {calculos.caixinhaViagens.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
             </div>
-            <p className="text-xl font-bold text-emerald-600 mt-4">Total Acumulado: R$ {calculos.caixinhaViagens.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+
+            <SecaoColapsavel
+              id="viagensHistorico"
+              titulo="Lançamentos Vinculados à Caixinha"
+              subtitulo={`${lancamentosCaixinhaViagem.length} registro(s) encontrado(s)`}
+              badge="Férias / 13º"
+              icone={Plane}
+              aberto={Boolean(colapsos.viagensHistorico)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="space-y-2 pt-2">
+                {lancamentosCaixinhaViagem.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic py-4 text-center">Nenhum lançamento registrado na categoria Férias / 13º / 1/3 (Viagens).</p>
+                ) : (
+                  lancamentosCaixinhaViagem.map(item => (
+                    <div key={item.id} className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'} flex items-center justify-between text-xs`}>
+                      <div>
+                        <span className="font-bold block">{item.descricao}</span>
+                        <span className="text-[11px] text-slate-400">
+                          {item.mesCompetencia || formatarDataCurta(item.data)} • {item.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}
+                        </span>
+                      </div>
+                      <span className={`font-bold ${item.eReceita ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {item.eReceita ? '+' : '-'} R$ {Number(item.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </SecaoColapsavel>
           </div>
         )}
 
         {abaAtiva === 'config' && (
-          <div className="space-y-6">
-            <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-4`}>
-              <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                <KeyRound className="w-5 h-5 text-cyan-500"/> Alterar Senha da Conta
-              </h2>
-              <form onSubmit={handleAlterarSenhaLogado} className="space-y-3 max-w-md">
+          <div className="space-y-4">
+            <SecaoColapsavel
+              id="configPrevisoes"
+              titulo="Previsões Mensais por Perfil"
+              subtitulo={`${ajustesMesSelecionadoLista.length} ajuste(s) ativo(s) em ${mesFiltro} • Padrão, 1 mês ou intervalo`}
+              badge="1 mês / Intervalo"
+              icone={AlertTriangle}
+              aberto={Boolean(colapsos.configPrevisoes)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="space-y-4 pt-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p className="text-xs text-slate-400">
+                    Defina o valor padrão ou altere apenas para 1 mês específico ou intervalo de meses. Categorias de VA não entram em previsões.
+                  </p>
+                  <div className="flex gap-1.5 shrink-0">
+                    {[
+                      { id: 'pequeno', label: 'Pequeno' },
+                      { id: 'pequena', label: 'Pequena' }
+                    ].map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setPerfilLimiteSelecionado(item.id);
+                          if (editandoPrevisaoChave && !editandoPrevisaoChave.startsWith(`${item.id}::`)) {
+                            cancelarEdicaoPrevisao();
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          perfilLimiteSelecionado === item.id
+                            ? item.id === 'pequeno' ? 'bg-cyan-600 text-white shadow-sm' : 'bg-pink-600 text-white shadow-sm'
+                            : modoEscuro ? 'bg-slate-700 text-slate-300 hover:bg-slate-600' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <form onSubmit={handleSalvarLimiteOrcamento} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={categoriaSelecionadaLimite}
+                      onChange={(e) => {
+                        const novaCat = normalizarNomeCategoria(e.target.value);
+                        setCategoriaSelecionadaLimite(novaCat);
+                        const valorBase = limitesOrcamento?.[perfilLimiteSelecionado]?.[novaCat];
+                        const valorMesAtual = previsoesPorMes?.[mesPrevisaoAlvo]?.[perfilLimiteSelecionado]?.[novaCat];
+                        const existente = escopoPrevisao === 'padrao' ? valorBase : (valorMesAtual ?? valorBase);
+
+                        if (existente !== undefined && Number(existente) > 0) {
+                          const centavos = Math.round(arredondar2(Number(existente)) * 100);
+                          setValorLimiteInput(formatarMoedaInput(String(centavos)));
+                        } else {
+                          setValorLimiteInput('');
+                        }
+                      }}
+                      className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                    >
+                      {categoriasPrevisaoDisponiveis.map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={escopoPrevisao}
+                      onChange={(e) => {
+                        const novoEscopo = e.target.value;
+                        setEscopoPrevisao(novoEscopo);
+                        if (novoEscopo !== 'padrao' && !mesPrevisaoAlvo) {
+                          setMesPrevisaoAlvo(mesFiltro);
+                        }
+                        if (novoEscopo === 'intervalo' && (!mesPrevisaoFim || mesPrevisaoFim < (mesPrevisaoAlvo || mesFiltro))) {
+                          setMesPrevisaoFim(mesPrevisaoAlvo || mesFiltro);
+                        }
+                      }}
+                      className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                    >
+                      <option value="padrao">Padrão (todos os meses)</option>
+                      <option value="mes_unico">Apenas 1 mês específico</option>
+                      <option value="intervalo">Vários meses (intervalo)</option>
+                    </select>
+
+                    <input 
+                      type="text" placeholder={`Valor ${perfilLimiteSelecionado === 'pequeno' ? 'Pequeno' : 'Pequena'} (R$ 0,00)`}
+                      value={valorLimiteInput}
+                      onChange={(e) => setValorLimiteInput(formatarMoedaInput(e.target.value))}
+                      className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                    />
+                  </div>
+
+                  {escopoPrevisao !== 'padrao' && (
+                    <div className={`p-3 rounded-xl border grid grid-cols-1 ${escopoPrevisao === 'intervalo' ? 'sm:grid-cols-2' : 'sm:grid-cols-1'} gap-2.5 ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                          {escopoPrevisao === 'mes_unico' ? 'Mês Específico' : 'Mês Inicial'}
+                        </label>
+                        <input
+                          type="month"
+                          value={mesPrevisaoAlvo}
+                          onChange={(e) => {
+                            setMesPrevisaoAlvo(e.target.value);
+                            if (escopoPrevisao === 'intervalo' && mesPrevisaoFim < e.target.value) {
+                              setMesPrevisaoFim(e.target.value);
+                            }
+                          }}
+                          className={`w-full text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                        />
+                      </div>
+
+                      {escopoPrevisao === 'intervalo' && (
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                            Mês Final
+                          </label>
+                          <input
+                            type="month"
+                            min={mesPrevisaoAlvo}
+                            value={mesPrevisaoFim}
+                            onChange={(e) => setMesPrevisaoFim(e.target.value)}
+                            className={`w-full text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex gap-1.5">
+                    <button type="submit" className="flex-1 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+                      {editandoPrevisaoChave
+                        ? 'Atualizar Previsão'
+                        : escopoPrevisao === 'padrao'
+                          ? 'Salvar Previsão Padrão'
+                          : escopoPrevisao === 'mes_unico'
+                            ? `Salvar Apenas para ${mesPrevisaoAlvo || mesFiltro}`
+                            : `Salvar para ${listarMesesIntervalo(mesPrevisaoAlvo, mesPrevisaoFim).length} Mês(es)`}
+                    </button>
+                    {editandoPrevisaoChave && (
+                      <button
+                        type="button"
+                        onClick={cancelarEdicaoPrevisao}
+                        className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-500/15 hover:bg-slate-500/25 text-slate-300 border border-slate-500/30"
+                        title="Cancelar edição"
+                      >
+                        <X className="w-3.5 h-3.5"/>
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {['pequeno', 'pequena'].map((pKey) => {
+                    const listaCat = Object.entries(limitesOrcamento?.[pKey] || {})
+                      .filter(([cat, val]) => !eCategoriaPrevisaoOculta(cat) && Number(val) > 0)
+                      .sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB));
+                    const somaPerfil = listaCat.reduce((acc, [, val]) => arredondar2(acc + Number(val)), 0);
+
+                    return (
+                      <div
+                        key={pKey}
+                        className={`p-3.5 rounded-xl border space-y-2.5 ${
+                          pKey === 'pequeno'
+                            ? 'border-cyan-500/30 bg-cyan-500/5'
+                            : 'border-pink-500/30 bg-pink-500/5'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className={`text-xs font-bold ${pKey === 'pequeno' ? 'text-cyan-400' : 'text-pink-400'}`}>
+                            {pKey === 'pequeno' ? 'Pequeno' : 'Pequena'} (Padrão)
+                          </span>
+                          <span className="text-[11px] font-bold text-amber-300">
+                            Base Mensal: R$ {somaPerfil.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+
+                        {listaCat.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 italic py-2">
+                            Sem previsão padrão cadastrada (opcional).
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                            {listaCat.map(([cat, limite]) => {
+                              const emEdicao = editandoPrevisaoChave === `${pKey}::${cat}::padrao`;
+                              return (
+                                <div
+                                  key={cat}
+                                  className={`flex justify-between items-center p-2 rounded-lg border ${emEdicao ? 'border-amber-500 bg-amber-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}
+                                >
+                                  <div className="pr-2">
+                                    <span className="text-xs font-medium block">{cat}</span>
+                                    <span className="text-[11px] font-bold text-amber-400">
+                                      R$ {Number(limite).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} / mês
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => iniciarEdicaoPrevisao(pKey, cat, limite, null)}
+                                      className="text-slate-400 hover:text-amber-400 p-1"
+                                      title="Editar previsão padrão"
+                                    >
+                                      <Edit3 className="w-4 h-4"/>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => removerLimiteOrcamento(pKey, cat, null)}
+                                      className="text-slate-400 hover:text-rose-500 p-1"
+                                      title="Remover previsão padrão"
+                                    >
+                                      <Trash2 className="w-4 h-4"/>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className={`p-3.5 rounded-xl border space-y-2.5 ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-amber-300">
+                      Ajustes Específicos no Mês Selecionado ({mesFiltro})
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {ajustesMesSelecionadoLista.length} ajuste(s) ativo(s)
+                    </span>
+                  </div>
+
+                  {ajustesMesSelecionadoLista.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 italic">
+                      Nenhum ajuste pontual para {mesFiltro}. Este mês está seguindo as previsões padrão.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {ajustesMesSelecionadoLista.map((item) => {
+                        const emEdicaoMes = editandoPrevisaoChave === `${item.perfilKey}::${item.cat}::${mesFiltro}`;
+                        return (
+                          <div
+                            key={`${item.perfilKey}-${item.cat}`}
+                            className={`flex justify-between items-center p-2 rounded-lg border ${emEdicaoMes ? 'border-amber-500 bg-amber-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}
+                          >
+                            <div className="pr-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${item.perfilKey === 'pequeno' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-pink-500/20 text-pink-300'}`}>
+                                  {item.nomePerfil}
+                                </span>
+                                <span className="text-xs font-medium">{item.cat}</span>
+                              </div>
+                              <span className="text-[11px] font-bold text-amber-400 block mt-0.5">
+                                Em {mesFiltro}: R$ {item.valorMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                {item.valorPadrao > 0 && (
+                                  <span className="text-slate-400 font-normal"> (Padrão: R$ {item.valorPadrao.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})</span>
+                                )}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => iniciarEdicaoPrevisao(item.perfilKey, item.cat, item.valorMes, mesFiltro)}
+                                className="text-slate-400 hover:text-amber-400 p-1"
+                                title={`Editar previsão apenas em ${mesFiltro}`}
+                              >
+                                <Edit3 className="w-4 h-4"/>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removerLimiteOrcamento(item.perfilKey, item.cat, mesFiltro)}
+                                className="text-slate-400 hover:text-rose-500 p-1"
+                                title={`Remover ajuste de ${mesFiltro} e voltar ao padrão`}
+                              >
+                                <Trash2 className="w-4 h-4"/>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className={`p-3 rounded-xl border flex items-center justify-between text-xs ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                  <span className="font-semibold text-slate-300">Soma das Previsões Padrão Mensais do Casal:</span>
+                  <span className="font-bold text-amber-400">
+                    R$ {(
+                      Object.entries(limitesOrcamento?.pequeno || {}).filter(([c]) => !eCategoriaPrevisaoOculta(c)).reduce((a, [, b]) => arredondar2(a + Number(b || 0)), 0) +
+                      Object.entries(limitesOrcamento?.pequena || {}).filter(([c]) => !eCategoriaPrevisaoOculta(c)).reduce((a, [, b]) => arredondar2(a + Number(b || 0)), 0)
+                    ).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} / mês
+                  </span>
+                </div>
+              </div>
+            </SecaoColapsavel>
+
+            <SecaoColapsavel
+              id="configParametros"
+              titulo="Parâmetros de Salários e VA"
+              subtitulo="Salários, valores mensais de VA, metas de reserva e e-mails vinculados"
+              badge="Perfis"
+              icone={Settings}
+              aberto={Boolean(colapsos.configParametros)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="space-y-4 pt-2">
+                <div className="flex justify-end">
+                  <button 
+                    type="button"
+                    onClick={() => salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg text-xs shadow-md transition-all flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4"/> Salvar Parâmetros
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {['pequeno', 'pequena'].map((perfilKey) => {
+                    const p = perfis[perfilKey];
+                    return (
+                      <div key={perfilKey} className={`p-4 rounded-xl border ${perfilKey === 'pequeno' ? 'border-cyan-200 bg-cyan-50/20' : 'border-pink-200 bg-pink-50/25'} space-y-3`}>
+                        <h3 className={`font-bold text-sm capitalize ${perfilKey === 'pequeno' ? 'text-cyan-600' : 'text-pink-600'}`}>Perfil {p.nome}</h3>
+                        <div>
+                          <label className="text-xs text-slate-500 block">Salário (R$)</label>
+                          <input 
+                            type="text" value={p.salario}
+                            onChange={(e) => {
+                              const val = formatarMoedaInput(e.target.value);
+                              setPerfis({ ...perfis, [perfilKey]: { ...p, salario: val } });
+                            }}
+                            className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-slate-500 block">VA (R$)</label>
+                          <input 
+                            type="text" value={p.va}
+                            onChange={(e) => {
+                              const val = formatarMoedaInput(e.target.value);
+                              setPerfis({ ...perfis, [perfilKey]: { ...p, va: val } });
+                            }}
+                            className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-slate-500 block">Meta de Reserva (R$)</label>
+                          <input 
+                            type="text" value={p.metaInvestimento}
+                            onChange={(e) => {
+                              const val = formatarMoedaInput(e.target.value);
+                              setPerfis({ ...perfis, [perfilKey]: { ...p, metaInvestimento: val } });
+                            }}
+                            className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-slate-500 block">E-mail de Login Vinculado</label>
+                          <input 
+                            type="email" placeholder="email@exemplo.com" value={p.emailVinculado || ''}
+                            onChange={(e) => {
+                              setPerfis({ ...perfis, [perfilKey]: { ...p, emailVinculado: e.target.value } });
+                            }}
+                            className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </SecaoColapsavel>
+
+            <SecaoColapsavel
+              id="configCategorias"
+              titulo="Categorias de Gastos"
+              subtitulo={`${categoriasOrdenadas.length} categoria(s) em ordem alfabética (Moradia Aluguel removido)`}
+              badge="A-Z"
+              icone={PieChart}
+              aberto={Boolean(colapsos.configCategorias)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <div className="space-y-4 pt-2">
+                <form onSubmit={adicionarCategoria} className="flex gap-2">
+                  <input 
+                    type="text" placeholder="Nova categoria..."
+                    value={novaCategoriaInput} onChange={(e) => setNovaCategoriaInput(e.target.value)}
+                    className={`flex-1 px-3 py-2 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                  />
+                  <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+                    Adicionar
+                  </button>
+                </form>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto">
+                  {categoriasOrdenadas.map(cat => (
+                    <div key={cat} className={`flex justify-between items-center p-2.5 rounded-lg border ${modoEscuro ? 'bg-slate-700/50 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                      <span className="text-xs font-medium">{cat}</span>
+                      {cat !== 'Moradia' && (
+                        <button onClick={() => removerCategoria(cat)} className="text-slate-400 hover:text-rose-500 p-1">
+                          <Trash2 className="w-4 h-4"/>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </SecaoColapsavel>
+
+            <SecaoColapsavel
+              id="configSeguranca"
+              titulo="Segurança e Senha da Conta"
+              subtitulo={usuario?.email || 'Conta autenticada'}
+              badge="Acesso"
+              icone={KeyRound}
+              aberto={Boolean(colapsos.configSeguranca)}
+              onToggle={alternarColapso}
+              modoEscuro={modoEscuro}
+            >
+              <form onSubmit={handleAlterarSenhaLogado} className="space-y-3 max-w-md pt-2">
                 <div>
                   <label className="text-xs font-semibold text-slate-400 block mb-1">Nova Senha</label>
                   <input 
@@ -2761,663 +3398,304 @@ export default function App() {
                   Atualizar Minha Senha
                 </button>
               </form>
-            </div>
-
-            <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-4`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                    <AlertTriangle className="w-5 h-5 text-amber-500"/> Previsões Mensais por Perfil
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Defina o valor padrão ou altere apenas para 1 mês específico ou intervalo de meses. Categorias de VA não entram em previsões.
-                  </p>
-                </div>
-                <div className="flex gap-1.5">
-                  {[
-                    { id: 'pequeno', label: 'Pequeno' },
-                    { id: 'pequena', label: 'Pequena' }
-                  ].map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setPerfilLimiteSelecionado(item.id);
-                        if (editandoPrevisaoChave && !editandoPrevisaoChave.startsWith(`${item.id}::`)) {
-                          cancelarEdicaoPrevisao();
-                        }
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        perfilLimiteSelecionado === item.id
-                          ? item.id === 'pequeno' ? 'bg-cyan-600 text-white shadow-sm' : 'bg-pink-600 text-white shadow-sm'
-                          : modoEscuro ? 'bg-slate-700 text-slate-300 hover:bg-slate-600' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <form onSubmit={handleSalvarLimiteOrcamento} className="space-y-3 pt-1">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <select
-                    value={categoriaSelecionadaLimite}
-                    onChange={(e) => {
-                      const novaCat = e.target.value;
-                      setCategoriaSelecionadaLimite(novaCat);
-                      const valorBase = limitesOrcamento?.[perfilLimiteSelecionado]?.[novaCat];
-                      const valorMesAtual = previsoesPorMes?.[mesPrevisaoAlvo]?.[perfilLimiteSelecionado]?.[novaCat];
-                      const existente = escopoPrevisao === 'padrao' ? valorBase : (valorMesAtual ?? valorBase);
-
-                      if (existente !== undefined && Number(existente) > 0) {
-                        const centavos = Math.round(arredondar2(Number(existente)) * 100);
-                        setValorLimiteInput(formatarMoedaInput(String(centavos)));
-                      } else if (editandoPrevisaoChave) {
-                        cancelarEdicaoPrevisao();
-                      }
-                    }}
-                    className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                  >
-                    {categoriasPrevisaoDisponiveis.map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={escopoPrevisao}
-                    onChange={(e) => {
-                      const novoEscopo = e.target.value;
-                      setEscopoPrevisao(novoEscopo);
-                      if (novoEscopo !== 'padrao' && !mesPrevisaoAlvo) {
-                        setMesPrevisaoAlvo(mesFiltro);
-                      }
-                      if (novoEscopo === 'intervalo' && (!mesPrevisaoFim || mesPrevisaoFim < (mesPrevisaoAlvo || mesFiltro))) {
-                        setMesPrevisaoFim(mesPrevisaoAlvo || mesFiltro);
-                      }
-                    }}
-                    className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                  >
-                    <option value="padrao">Padrão (todos os meses)</option>
-                    <option value="mes_unico">Apenas 1 mês específico</option>
-                    <option value="intervalo">Vários meses (intervalo)</option>
-                  </select>
-
-                  <input 
-                    type="text" placeholder={`Valor ${perfilLimiteSelecionado === 'pequeno' ? 'Pequeno' : 'Pequena'} (R$ 0,00)`}
-                    value={valorLimiteInput}
-                    onChange={(e) => setValorLimiteInput(formatarMoedaInput(e.target.value))}
-                    className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                  />
-                </div>
-
-                {escopoPrevisao !== 'padrao' && (
-                  <div className={`p-3 rounded-xl border grid grid-cols-1 ${escopoPrevisao === 'intervalo' ? 'sm:grid-cols-2' : 'sm:grid-cols-1'} gap-2.5 ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                        {escopoPrevisao === 'mes_unico' ? 'Mês Específico' : 'Mês Inicial'}
-                      </label>
-                      <input
-                        type="month"
-                        value={mesPrevisaoAlvo}
-                        onChange={(e) => {
-                          setMesPrevisaoAlvo(e.target.value);
-                          if (escopoPrevisao === 'intervalo' && mesPrevisaoFim < e.target.value) {
-                            setMesPrevisaoFim(e.target.value);
-                          }
-                        }}
-                        className={`w-full text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                      />
-                    </div>
-
-                    {escopoPrevisao === 'intervalo' && (
-                      <div>
-                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                          Mês Final
-                        </label>
-                        <input
-                          type="month"
-                          min={mesPrevisaoAlvo}
-                          value={mesPrevisaoFim}
-                          onChange={(e) => setMesPrevisaoFim(e.target.value)}
-                          className={`w-full text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex gap-1.5">
-                  <button type="submit" className="flex-1 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
-                    {editandoPrevisaoChave
-                      ? 'Atualizar Previsão'
-                      : escopoPrevisao === 'padrao'
-                        ? 'Salvar Previsão Padrão'
-                        : escopoPrevisao === 'mes_unico'
-                          ? `Salvar Apenas para ${mesPrevisaoAlvo || mesFiltro}`
-                          : `Salvar para ${listarMesesIntervalo(mesPrevisaoAlvo, mesPrevisaoFim).length} Mês(es)`}
-                  </button>
-                  {editandoPrevisaoChave && (
-                    <button
-                      type="button"
-                      onClick={cancelarEdicaoPrevisao}
-                      className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-500/15 hover:bg-slate-500/25 text-slate-300 border border-slate-500/30"
-                      title="Cancelar edição"
-                    >
-                      <X className="w-3.5 h-3.5"/>
-                    </button>
-                  )}
-                </div>
-              </form>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                {['pequeno', 'pequena'].map((pKey) => {
-                  const listaCat = Object.entries(limitesOrcamento?.[pKey] || {})
-                    .filter(([cat, val]) => !eCategoriaPrevisaoOculta(cat) && Number(val) > 0)
-                    .sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB));
-                  const somaPerfil = listaCat.reduce((acc, [, val]) => arredondar2(acc + Number(val)), 0);
-
-                  return (
-                    <div
-                      key={pKey}
-                      className={`p-3.5 rounded-xl border space-y-2.5 ${
-                        pKey === 'pequeno'
-                          ? 'border-cyan-500/30 bg-cyan-500/5'
-                          : 'border-pink-500/30 bg-pink-500/5'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className={`text-xs font-bold ${pKey === 'pequeno' ? 'text-cyan-400' : 'text-pink-400'}`}>
-                          {pKey === 'pequeno' ? 'Pequeno' : 'Pequena'} (Padrão)
-                        </span>
-                        <span className="text-[11px] font-bold text-amber-300">
-                          Base Mensal: R$ {somaPerfil.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                        </span>
-                      </div>
-
-                      {listaCat.length === 0 ? (
-                        <p className="text-[11px] text-slate-400 italic py-2">
-                          Sem previsão padrão cadastrada (opcional).
-                        </p>
-                      ) : (
-                        <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                          {listaCat.map(([cat, limite]) => {
-                            const emEdicao = editandoPrevisaoChave === `${pKey}::${cat}::padrao`;
-                            return (
-                              <div
-                                key={cat}
-                                className={`flex justify-between items-center p-2 rounded-lg border ${emEdicao ? 'border-amber-500 bg-amber-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}
-                              >
-                                <div className="pr-2">
-                                  <span className="text-xs font-medium block">{cat}</span>
-                                  <span className="text-[11px] font-bold text-amber-400">
-                                    R$ {Number(limite).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} / mês
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => iniciarEdicaoPrevisao(pKey, cat, limite, null)}
-                                    className="text-slate-400 hover:text-amber-400 p-1"
-                                    title="Editar previsão padrão"
-                                  >
-                                    <Edit3 className="w-4 h-4"/>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => removerLimiteOrcamento(pKey, cat, null)}
-                                    className="text-slate-400 hover:text-rose-500 p-1"
-                                    title="Remover previsão padrão"
-                                  >
-                                    <Trash2 className="w-4 h-4"/>
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className={`p-3.5 rounded-xl border space-y-2.5 ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-amber-300">
-                    Ajustes Específicos no Mês Selecionado ({mesFiltro})
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {ajustesMesSelecionadoLista.length} ajuste(s) ativo(s)
-                  </span>
-                </div>
-
-                {ajustesMesSelecionadoLista.length === 0 ? (
-                  <p className="text-[11px] text-slate-400 italic">
-                    Nenhum ajuste pontual para {mesFiltro}. Este mês está seguindo as previsões padrão.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {ajustesMesSelecionadoLista.map((item) => {
-                      const emEdicaoMes = editandoPrevisaoChave === `${item.perfilKey}::${item.cat}::${mesFiltro}`;
-                      return (
-                        <div
-                          key={`${item.perfilKey}-${item.cat}`}
-                          className={`flex justify-between items-center p-2 rounded-lg border ${emEdicaoMes ? 'border-amber-500 bg-amber-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}
-                        >
-                          <div className="pr-2">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${item.perfilKey === 'pequeno' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-pink-500/20 text-pink-300'}`}>
-                                {item.nomePerfil}
-                              </span>
-                              <span className="text-xs font-medium">{item.cat}</span>
-                            </div>
-                            <span className="text-[11px] font-bold text-amber-400 block mt-0.5">
-                              Em {mesFiltro}: R$ {item.valorMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                              {item.valorPadrao > 0 && (
-                                <span className="text-slate-400 font-normal"> (Padrão: R$ {item.valorPadrao.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})</span>
-                              )}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => iniciarEdicaoPrevisao(item.perfilKey, item.cat, item.valorMes, mesFiltro)}
-                              className="text-slate-400 hover:text-amber-400 p-1"
-                              title={`Editar previsão apenas em ${mesFiltro}`}
-                            >
-                              <Edit3 className="w-4 h-4"/>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removerLimiteOrcamento(item.perfilKey, item.cat, mesFiltro)}
-                              className="text-slate-400 hover:text-rose-500 p-1"
-                              title={`Remover ajuste de ${mesFiltro} e voltar ao padrão`}
-                            >
-                              <Trash2 className="w-4 h-4"/>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className={`p-3 rounded-xl border flex items-center justify-between text-xs ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                <span className="font-semibold text-slate-300">Soma das Previsões Padrão Mensais do Casal:</span>
-                <span className="font-bold text-amber-400">
-                  R$ {(
-                    Object.entries(limitesOrcamento?.pequeno || {}).filter(([c]) => !eCategoriaPrevisaoOculta(c)).reduce((a, [, b]) => arredondar2(a + Number(b || 0)), 0) +
-                    Object.entries(limitesOrcamento?.pequena || {}).filter(([c]) => !eCategoriaPrevisaoOculta(c)).reduce((a, [, b]) => arredondar2(a + Number(b || 0)), 0)
-                  ).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} / mês
-                </span>
-              </div>
-            </div>
-
-            <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-4`}>
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                  <Settings className="w-5 h-5 text-blue-500"/> Parâmetros de Salários e VA
-                </h2>
-                <button 
-                  onClick={() => salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas)}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg text-xs shadow-md transition-all flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4"/> Salvar Parâmetros
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {['pequeno', 'pequena'].map((perfilKey) => {
-                  const p = perfis[perfilKey];
-                  return (
-                    <div key={perfilKey} className={`p-4 rounded-xl border ${perfilKey === 'pequeno' ? 'border-cyan-200 bg-cyan-50/20' : 'border-pink-200 bg-pink-50/25'} space-y-3`}>
-                      <h3 className={`font-bold text-sm capitalize ${perfilKey === 'pequeno' ? 'text-cyan-600' : 'text-pink-600'}`}>Perfil {p.nome}</h3>
-                      <div>
-                        <label className="text-xs text-slate-500 block">Salário (R$)</label>
-                        <input 
-                          type="text" value={p.salario}
-                          onChange={(e) => {
-                            const val = formatarMoedaInput(e.target.value);
-                            setPerfis({ ...perfis, [perfilKey]: { ...p, salario: val } });
-                          }}
-                          className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-500 block">VA (R$)</label>
-                        <input 
-                          type="text" value={p.va}
-                          onChange={(e) => {
-                            const val = formatarMoedaInput(e.target.value);
-                            setPerfis({ ...perfis, [perfilKey]: { ...p, va: val } });
-                          }}
-                          className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-500 block">Meta de Reserva (R$)</label>
-                        <input 
-                          type="text" value={p.metaInvestimento}
-                          onChange={(e) => {
-                            const val = formatarMoedaInput(e.target.value);
-                            setPerfis({ ...perfis, [perfilKey]: { ...p, metaInvestimento: val } });
-                          }}
-                          className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-500 block">E-mail de Login Vinculado</label>
-                        <input 
-                          type="email" placeholder="email@exemplo.com" value={p.emailVinculado || ''}
-                          onChange={(e) => {
-                            setPerfis({ ...perfis, [perfilKey]: { ...p, emailVinculado: e.target.value } });
-                          }}
-                          className={`w-full px-3 py-1.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className={`p-5 sm:p-6 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-4`}>
-              <h2 className="text-base sm:text-lg font-bold">Categorias de Gastos (Ordem Alfabética)</h2>
-              
-              <form onSubmit={adicionarCategoria} className="flex gap-2">
-                <input 
-                  type="text" placeholder="Nova categoria..."
-                  value={novaCategoriaInput} onChange={(e) => setNovaCategoriaInput(e.target.value)}
-                  className={`flex-1 px-3 py-2 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                />
-                <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
-                  Adicionar
-                </button>
-              </form>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4 max-h-60 overflow-y-auto">
-                {categoriasOrdenadas.map(cat => (
-                  <div key={cat} className={`flex justify-between items-center p-2.5 rounded-lg border ${modoEscuro ? 'bg-slate-700/50 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                    <span className="text-xs font-medium">{cat}</span>
-                    <button onClick={() => removerCategoria(cat)} className="text-slate-400 hover:text-rose-500 p-1">
-                      <Trash2 className="w-4 h-4"/>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            </SecaoColapsavel>
           </div>
         )}
 
         {abaAtiva === 'lancamentos' && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className={`p-4 rounded-xl border ${editandoTransacao ? 'border-amber-500 bg-amber-500/5' : modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm h-fit space-y-4`}>
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-sm flex items-center gap-1.5">
-                  {editandoTransacao ? <Edit3 className="w-4 h-4 text-amber-500"/> : <PlusCircle className="w-4 h-4 text-cyan-500"/>}
-                  {editandoTransacao ? 'Editando Lançamento' : 'Novo Gasto'}
-                </h3>
-                {editandoTransacao ? (
-                  <button 
-                    type="button" 
-                    onClick={cancelarEdicao}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-500/10 text-slate-400 hover:bg-slate-500/20"
-                  >
-                    <X className="w-3.5 h-3.5"/> Cancelar
+            <div className="space-y-4 h-fit">
+              <div className={`p-4 rounded-xl border ${editandoTransacao ? 'border-amber-500 bg-amber-500/5' : modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm space-y-4`}>
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-sm flex items-center gap-1.5">
+                    {editandoTransacao ? <Edit3 className="w-4 h-4 text-amber-500"/> : <PlusCircle className="w-4 h-4 text-cyan-500"/>}
+                    {editandoTransacao ? 'Editando Lançamento' : 'Novo Gasto'}
+                  </h3>
+                  {editandoTransacao ? (
+                    <button 
+                      type="button" 
+                      onClick={cancelarEdicao}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-500/10 text-slate-400 hover:bg-slate-500/20"
+                    >
+                      <X className="w-3.5 h-3.5"/> Cancelar
+                    </button>
+                  ) : (
+                    <button 
+                      type="button" 
+                      onClick={iniciarReconhecimentoVoz}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        ouvindoVoz ? 'bg-rose-500 text-white animate-pulse' : 'bg-cyan-500/10 text-cyan-600 border border-cyan-500/30 hover:bg-cyan-500/20'
+                      }`}
+                      title="Falar gasto por voz"
+                    >
+                      {ouvindoVoz ? <MicOff className="w-3.5 h-3.5"/> : <Mic className="w-3.5 h-3.5"/>}
+                      {ouvindoVoz ? 'Ouvindo...' : 'Falar Gasto'}
+                    </button>
+                  )}
+                </div>
+
+                <form onSubmit={handleSalvarTransacao} className="space-y-3">
+                  <input 
+                    type="text" required placeholder="Descrição (ex: Plano Celular ou Uber)"
+                    value={form.descricao} onChange={(e) => setForm({...form, descricao: e.target.value})}
+                    className={`w-full px-3 py-2.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                  />
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] text-slate-400 block mb-1">Modo do Valor</label>
+                      <select
+                        value={form.modoValor}
+                        onChange={(e) => setForm({...form, modoValor: e.target.value})}
+                        className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                      >
+                        <option value="fixo">Valor p/ Mês</option>
+                        <option value="dividir">Valor Total</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-slate-400 block mb-1">
+                        {form.modoValor === 'fixo' ? 'Valor/Mês (R$)' : 'Valor Total (R$)'}
+                      </label>
+                      <input 
+                        type="text" required placeholder="0,00"
+                        value={form.valor} 
+                        onChange={(e) => setForm({...form, valor: formatarMoedaInput(e.target.value)})}
+                        className={`w-full px-3 py-2 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                      />
+                    </div>
+                  </div>
+                  
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Categoria *</label>
+                    <select
+                      required
+                      value={form.categoria} onChange={(e) => setForm({...form, categoria: e.target.value})}
+                      className={`w-full px-3 py-2 text-sm rounded-lg border font-semibold ${!form.categoria ? 'border-amber-500 text-amber-500' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                    >
+                      <option value="" disabled>Selecione a categoria...</option>
+                      {categoriasOrdenadas.map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] text-slate-400 block mb-1">Quem Pagou? *</label>
+                      <select
+                        required
+                        value={form.pagador} onChange={(e) => setForm({...form, pagador: e.target.value})}
+                        className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${!form.pagador ? 'border-amber-500 text-amber-500' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                      >
+                        <option value="" disabled>Selecione...</option>
+                        <option value="pequeno">Pequeno</option>
+                        <option value="pequena">Pequena</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-slate-400 block mb-1">Tipo de Divisão</label>
+                      <select
+                        value={form.tipoDivisao} onChange={(e) => setForm({...form, tipoDivisao: e.target.value})}
+                        className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${form.tipoDivisao === '50/50' ? 'border-amber-500 text-amber-500' : form.tipoDivisao === 'reembolso_integral' ? 'border-cyan-500 text-cyan-400' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                      >
+                        <option value="individual">Individual (100%)</option>
+                        <option value="50/50">Dividir 50/50 (Casal)</option>
+                        <option value="reembolso_integral">Reembolso Integral (PIX)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className={`rounded-xl border ${modoEscuro ? 'bg-slate-700/25 border-slate-700' : 'bg-slate-50 border-slate-200'} overflow-hidden`}>
+                    <button
+                      type="button"
+                      onClick={() => alternarColapso('lancOpcoesAvancadas')}
+                      className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-400 hover:text-cyan-400"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <SlidersHorizontal className="w-3.5 h-3.5"/> Data, VA, Fixo ou Parcelas
+                      </span>
+                      {colapsos.lancOpcoesAvancadas ? <ChevronDown className="w-3.5 h-3.5"/> : <ChevronRight className="w-3.5 h-3.5"/>}
+                    </button>
+
+                    {colapsos.lancOpcoesAvancadas && (
+                      <div className="px-3 pb-3 pt-1 space-y-3 border-t border-slate-200/60 dark:border-slate-700/70">
+                        <input 
+                          type="text" placeholder="Contexto/Referência opcional (ex: Vivo / Posto Shell)"
+                          value={form.observacao} onChange={(e) => setForm({...form, observacao: e.target.value})}
+                          className={`w-full px-3 py-2 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                        />
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[11px] font-semibold text-slate-400 block mb-1">Data da Anotação</label>
+                            <input 
+                              type="date"
+                              value={form.dataAnotacao}
+                              onChange={(e) => setForm({...form, dataAnotacao: e.target.value})}
+                              className={`w-full px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-semibold text-slate-400 block mb-1">Competência Inicial</label>
+                            <input 
+                              type="month"
+                              value={form.mesCompetencia}
+                              onChange={(e) => setForm({...form, mesCompetencia: e.target.value})}
+                              className={`w-full px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[11px] font-semibold text-slate-400 block mb-1">Meio de Pagamento</label>
+                            <select
+                              value={form.meioPagamento}
+                              onChange={(e) => setForm({...form, meioPagamento: e.target.value})}
+                              className={`w-full px-2 py-1.5 text-xs rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                            >
+                              <option value="salario">Salário / Conta</option>
+                              <option value="va">VA (Vale Alimentação)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-semibold text-slate-400 block mb-1">Dia Vencimento</label>
+                            <input 
+                              type="number" min="1" max="31" placeholder="Ex: 10"
+                              value={form.diaVencimento}
+                              onChange={(e) => setForm({...form, diaVencimento: e.target.value})}
+                              className={`w-full px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 pt-1">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input 
+                              type="checkbox"
+                              checked={form.eFixoRecorrente}
+                              onChange={(e) => setForm({...form, eFixoRecorrente: e.target.checked, eParcelado: false})}
+                              className="w-4 h-4 text-cyan-600 rounded border-slate-300 focus:ring-cyan-500"
+                            />
+                            <span className="text-xs font-bold flex items-center gap-1 text-cyan-400">
+                              <Repeat className="w-3.5 h-3.5"/> Despesa Fixa / Recorrente Mensal
+                            </span>
+                          </label>
+
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input 
+                              type="checkbox"
+                              checked={form.eParcelado}
+                              onChange={(e) => setForm({...form, eParcelado: e.target.checked, eFixoRecorrente: false})}
+                              className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+                            />
+                            <span className="text-xs font-bold text-blue-400">
+                              📦 Compra parcelada
+                            </span>
+                          </label>
+
+                          {form.eParcelado && (
+                            <div className="pt-1">
+                              <label className="text-[10px] text-slate-400 block mb-1">Quantidade de Parcelas</label>
+                              <input 
+                                type="number" min="2" max="60" disabled={editandoTransacao !== null}
+                                value={form.parcelas}
+                                onChange={(e) => setForm({...form, parcelas: e.target.value})}
+                                className={`w-full px-3 py-1.5 text-xs rounded-lg border ${editandoTransacao !== null ? 'opacity-50 cursor-not-allowed' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button type="submit" className={`w-full font-semibold py-3 rounded-lg text-sm shadow-md transition-colors text-white ${editandoTransacao ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                    {editandoTransacao ? 'Atualizar Lançamento' : 'Salvar Lançamento'}
                   </button>
-                ) : (
-                  <button 
-                    type="button" 
-                    onClick={iniciarReconhecimentoVoz}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      ouvindoVoz ? 'bg-rose-500 text-white animate-pulse' : 'bg-cyan-500/10 text-cyan-600 border border-cyan-500/30 hover:bg-cyan-500/20'
-                    }`}
-                    title="Falar gasto por voz"
-                  >
-                    {ouvindoVoz ? <MicOff className="w-3.5 h-3.5"/> : <Mic className="w-3.5 h-3.5"/>}
-                    {ouvindoVoz ? 'Ouvindo...' : 'Falar Gasto'}
-                  </button>
-                )}
+                </form>
               </div>
 
               {!editandoTransacao && (
-                <div className="space-y-2 pb-3 border-b border-slate-200 dark:border-slate-700">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
-                      <Zap className="w-3 h-3 text-amber-400"/> Atalhos Rápidos ({form.pagador === 'pequena' ? 'Pequena' : 'Pequeno'})
-                    </span>
-                    <button 
-                      type="button" 
-                      onClick={() => {
-                        setMostrandoAddAtalho(prev => !prev);
-                        setEditandoAtalhosIndex(null);
-                        setNovoAtalhosLabel('');
-                      }}
-                      className="text-[11px] text-cyan-400 hover:underline flex items-center gap-0.5"
-                    >
-                      <Plus className="w-3 h-3"/> {mostrandoAddAtalho ? 'Fechar' : 'Novo Atalho'}
-                    </button>
-                  </div>
-
-                  {mostrandoAddAtalho && (
-                    <form onSubmit={salvarAtalhoPessoal} className="flex gap-1.5 pt-1">
-                      <input 
-                        type="text" placeholder={editandoAtalhosIndex !== null ? "Editar atalho..." : "Ex: ☕ Café ou 🍔 Lanche"}
-                        value={novoAtalhosLabel} onChange={(e) => setNovoAtalhosLabel(e.target.value)}
-                        className={`flex-1 px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                      />
-                      <button type="submit" className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white ${editandoAtalhosIndex !== null ? 'bg-amber-600 hover:bg-amber-700' : 'bg-cyan-600 hover:bg-cyan-700'}`}>
-                        {editandoAtalhosIndex !== null ? 'Atualizar' : 'Salvar'}
+                <SecaoColapsavel
+                  id="lancAtalhos"
+                  titulo={`Atalhos Rápidos (${form.pagador === 'pequena' ? 'Pequena' : 'Pequeno'})`}
+                  subtitulo={`${atalhosAtuais.length} atalho(s) salvo(s)`}
+                  badge="1 clique"
+                  icone={Zap}
+                  aberto={Boolean(colapsos.lancAtalhos)}
+                  onToggle={alternarColapso}
+                  modoEscuro={modoEscuro}
+                >
+                  <div className="space-y-2 pt-2">
+                    <div className="flex justify-end">
+                      <button 
+                        type="button" 
+                        onClick={() => {
+                          setMostrandoAddAtalho(prev => !prev);
+                          setEditandoAtalhosIndex(null);
+                          setNovoAtalhosLabel('');
+                        }}
+                        className="text-[11px] text-cyan-400 hover:underline flex items-center gap-0.5"
+                      >
+                        <Plus className="w-3 h-3"/> {mostrandoAddAtalho ? 'Fechar' : 'Novo Atalho'}
                       </button>
-                    </form>
-                  )}
-
-                  <div className="flex flex-col gap-1.5 pt-1">
-                    {atalhosAtuais.map((atalho, index) => (
-                      <div key={index} className={`flex items-center justify-between p-2 rounded-lg border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-100 border-slate-200'}`}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForm(prev => ({
-                              ...prev,
-                              descricao: atalho.descricao,
-                              categoria: atalho.categoria || prev.categoria
-                            }));
-                          }}
-                          className="text-xs font-medium text-left truncate flex-1 pr-2 hover:text-cyan-400 transition-colors"
-                        >
-                          {atalho.label} <span className="text-[10px] opacity-60">({atalho.categoria})</span>
-                        </button>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => iniciarEdicaoAtalho(index, atalho)}
-                            className="text-slate-400 hover:text-amber-400 p-1"
-                            title="Editar atalho"
-                          >
-                            <Edit3 className="w-3.5 h-3.5"/>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removerAtalhoPessoal(index)}
-                            className="text-slate-400 hover:text-rose-400 p-1"
-                            title="Excluir atalho"
-                          >
-                            <Trash2 className="w-3.5 h-3.5"/>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handleSalvarTransacao} className="space-y-3">
-                <input 
-                  type="text" required placeholder="Descrição (ex: Plano Celular ou Uber)"
-                  value={form.descricao} onChange={(e) => setForm({...form, descricao: e.target.value})}
-                  className={`w-full px-3 py-2.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                />
-
-                <input 
-                  type="text" placeholder="Contexto/Referência opcional (ex: Vivo / Posto Shell)"
-                  value={form.observacao} onChange={(e) => setForm({...form, observacao: e.target.value})}
-                  className={`w-full px-3 py-2 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                />
-                
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Modo do Valor</label>
-                    <select
-                      value={form.modoValor}
-                      onChange={(e) => setForm({...form, modoValor: e.target.value})}
-                      className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    >
-                      <option value="fixo">Valor p/ Mês</option>
-                      <option value="dividir">Valor Total</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">
-                      {form.modoValor === 'fixo' ? 'Valor/Mês (R$)' : 'Valor Total (R$)'}
-                    </label>
-                    <input 
-                      type="text" required placeholder="0,00"
-                      value={form.valor} 
-                      onChange={(e) => setForm({...form, valor: formatarMoedaInput(e.target.value)})}
-                      className={`w-full px-3 py-2 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Data da Anotação</label>
-                    <input 
-                      type="date"
-                      value={form.dataAnotacao}
-                      onChange={(e) => setForm({...form, dataAnotacao: e.target.value})}
-                      className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Competência Inicial</label>
-                    <input 
-                      type="month"
-                      value={form.mesCompetencia}
-                      onChange={(e) => setForm({...form, mesCompetencia: e.target.value})}
-                      className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Meio de Pagamento</label>
-                    <select
-                      value={form.meioPagamento}
-                      onChange={(e) => setForm({...form, meioPagamento: e.target.value})}
-                      className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    >
-                      <option value="salario">Salário / Conta</option>
-                      <option value="va">VA (Vale Alimentação)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Dia Vencimento (Opcional)</label>
-                    <input 
-                      type="number" min="1" max="31" placeholder="Ex: 10"
-                      value={form.diaVencimento}
-                      onChange={(e) => setForm({...form, diaVencimento: e.target.value})}
-                      className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    />
-                  </div>
-                </div>
-                
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Categoria *</label>
-                  <select
-                    required
-                    value={form.categoria} onChange={(e) => setForm({...form, categoria: e.target.value})}
-                    className={`w-full px-3 py-2 text-sm rounded-lg border font-semibold ${!form.categoria ? 'border-amber-500 text-amber-500' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                  >
-                    <option value="" disabled>Selecione a categoria...</option>
-                    {categoriasOrdenadas.map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Quem Pagou? *</label>
-                    <select
-                      required
-                      value={form.pagador} onChange={(e) => setForm({...form, pagador: e.target.value})}
-                      className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${!form.pagador ? 'border-amber-500 text-amber-500' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    >
-                      <option value="" disabled>Selecione...</option>
-                      <option value="pequeno">Pequeno</option>
-                      <option value="pequena">Pequena</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Tipo de Divisão</label>
-                    <select
-                      value={form.tipoDivisao} onChange={(e) => setForm({...form, tipoDivisao: e.target.value})}
-                      className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${form.tipoDivisao === '50/50' ? 'border-amber-500 text-amber-500' : form.tipoDivisao === 'reembolso_integral' ? 'border-cyan-500 text-cyan-400' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                    >
-                      <option value="individual">Individual (100%)</option>
-                      <option value="50/50">Dividir 50/50 (Casal)</option>
-                      <option value="reembolso_integral">Reembolso Integral (PIX)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input 
-                      type="checkbox"
-                      checked={form.eFixoRecorrente}
-                      onChange={(e) => setForm({...form, eFixoRecorrente: e.target.checked, eParcelado: false})}
-                      className="w-4 h-4 text-cyan-600 rounded border-slate-300 focus:ring-cyan-500"
-                    />
-                    <span className="text-xs font-bold flex items-center gap-1 text-cyan-400">
-                      <Repeat className="w-3.5 h-3.5"/> Despesa Fixa / Recorrente Mensal (Sem fim)
-                    </span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input 
-                      type="checkbox"
-                      checked={form.eParcelado}
-                      onChange={(e) => setForm({...form, eParcelado: e.target.checked, eFixoRecorrente: false})}
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-                    />
-                    <span className="text-xs font-bold text-blue-400">
-                      📦 É uma compra parcelada (Com prazo determinado)
-                    </span>
-                  </label>
-
-                  {form.eParcelado && (
-                    <div className="pt-1">
-                      <label className="text-[10px] text-slate-400 block mb-1">Quantidade de Parcelas</label>
-                      <input 
-                        type="number" min="2" max="60" disabled={editandoTransacao !== null}
-                        value={form.parcelas}
-                        onChange={(e) => setForm({...form, parcelas: e.target.value})}
-                        className={`w-full px-3 py-1.5 text-xs rounded-lg border ${editandoTransacao !== null ? 'opacity-50 cursor-not-allowed' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                      />
                     </div>
-                  )}
-                </div>
 
-                <button type="submit" className={`w-full font-semibold py-3 rounded-lg text-sm shadow-md transition-colors text-white ${editandoTransacao ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
-                  {editandoTransacao ? 'Atualizar Lançamento' : 'Salvar Lançamento'}
-                </button>
-              </form>
+                    {mostrandoAddAtalho && (
+                      <form onSubmit={salvarAtalhoPessoal} className="flex gap-1.5">
+                        <input 
+                          type="text" placeholder={editandoAtalhosIndex !== null ? "Editar atalho..." : "Ex: ☕ Café ou 🍔 Lanche"}
+                          value={novoAtalhosLabel} onChange={(e) => setNovoAtalhosLabel(e.target.value)}
+                          className={`flex-1 px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                        />
+                        <button type="submit" className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white ${editandoAtalhosIndex !== null ? 'bg-amber-600 hover:bg-amber-700' : 'bg-cyan-600 hover:bg-cyan-700'}`}>
+                          {editandoAtalhosIndex !== null ? 'Atualizar' : 'Salvar'}
+                        </button>
+                      </form>
+                    )}
+
+                    <div className="flex flex-col gap-1.5">
+                      {atalhosAtuais.map((atalho, index) => (
+                        <div key={index} className={`flex items-center justify-between p-2 rounded-lg border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-100 border-slate-200'}`}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForm(prev => ({
+                                ...prev,
+                                descricao: atalho.descricao,
+                                categoria: atalho.categoria ? normalizarNomeCategoria(atalho.categoria) : prev.categoria
+                              }));
+                            }}
+                            className="text-xs font-medium text-left truncate flex-1 pr-2 hover:text-cyan-400 transition-colors"
+                          >
+                            {atalho.label} <span className="text-[10px] opacity-60">({normalizarNomeCategoria(atalho.categoria)})</span>
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => iniciarEdicaoAtalho(index, atalho)}
+                              className="text-slate-400 hover:text-amber-400 p-1"
+                              title="Editar atalho"
+                            >
+                              <Edit3 className="w-3.5 h-3.5"/>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removerAtalhoPessoal(index)}
+                              className="text-slate-400 hover:text-rose-400 p-1"
+                              title="Excluir atalho"
+                            >
+                              <Trash2 className="w-3.5 h-3.5"/>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </SecaoColapsavel>
+              )}
             </div>
 
             <div className="md:col-span-2 space-y-4">
@@ -3499,7 +3777,7 @@ export default function App() {
                           <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${t.pagador === 'pequeno' ? 'bg-cyan-100 text-cyan-800' : 'bg-pink-100 text-pink-800'}`}>
                             {t.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}
                           </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">{t.categoria}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">{normalizarNomeCategoria(t.categoria)}</span>
                           {t.meioPagamento === 'va' && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">
                               VA
