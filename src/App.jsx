@@ -852,12 +852,10 @@ export default function App() {
     let reembolsoIntegralPequenoRecebe = 0; 
     let reembolsoIntegralPequenaRecebe = 0; 
 
-    // Gastos no salário (para o Dashboard)
     let gastosPorCategoria = {};
     let gastosSalarioPorCategoriaPequeno = {};
     let gastosSalarioPorCategoriaPequena = {};
 
-    // Gastos totais da categoria incluindo VA (para as Previsões)
     let gastosPrevisaoPorCategoriaPequeno = {};
     let gastosPrevisaoPorCategoriaPequena = {};
 
@@ -923,11 +921,10 @@ export default function App() {
           pesoPequeno = valorOriginal; 
         }
       } else {
-        if (t.pagador === 'pequeno') pesoNoOrcamentoPequeno = valorOriginal;
-        if (t.pagador === 'pequena') pesoNoOrcamentoPequena = valorOriginal;
+        if (t.pagador === 'pequeno') pesoPequeno = valorOriginal;
+        if (t.pagador === 'pequena') pesoPequena = valorOriginal;
       }
 
-      // Soma para Previsões (inclui Salário + VA)
       if (pesoPequeno > 0) {
         gastosPrevisaoPorCategoriaPequeno[cat] = arredondar2((gastosPrevisaoPorCategoriaPequeno[cat] || 0) + pesoPequeno);
       }
@@ -939,7 +936,6 @@ export default function App() {
         gastosPequenoVA = arredondar2(gastosPequenoVA + pesoPequeno);
         gastosPequenaVA = arredondar2(gastosPequenaVA + pesoPequena);
       } else {
-        // Soma no Dashboard apenas o que sai do salário
         gastosPequenoSalario = arredondar2(gastosPequenoSalario + pesoPequeno);
         gastosPequenaSalario = arredondar2(gastosPequenaSalario + pesoPequena);
 
@@ -988,7 +984,6 @@ export default function App() {
     const liberadasMesPequeno = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequeno || {}) : {};
     const liberadasMesPequena = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequena || {}) : {};
 
-    // No salário, desconta apenas o que ainda falta consumir da previsão total da categoria (sem somar previsão + gasto já realizado)
     const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatPrevisao, previsoesPessoa, liberadasPessoa) => {
       let reservaRestantePrevisoes = 0;
       const categoriasPrevistas = Object.keys(previsoesPessoa || {}).sort(ordenarAlfabeticoPt);
