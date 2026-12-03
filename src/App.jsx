@@ -142,6 +142,43 @@ const sanitizarMapaLimites = (mapa = {}) => {
   return limpo;
 };
 
+const sanitizarPrevisoesPorMes = (mapaPorMes = {}) => {
+  const resultado = {};
+  Object.entries(mapaPorMes || {}).forEach(([mesKey, perfisMes]) => {
+    if (!mesKey || !perfisMes || typeof perfisMes !== 'object') return;
+    const pSmall = sanitizarMapaLimites(perfisMes.pequeno);
+    const pSmallFemale = sanitizarMapaLimites(perfisMes.pequena);
+    if (Object.keys(pSmall).length > 0 || Object.keys(pSmallFemale).length > 0) {
+      resultado[mesKey] = {
+        pequeno: pSmall,
+        pequena: pSmallFemale
+      };
+    }
+  });
+  return resultado;
+};
+
+const listarMesesIntervalo = (inicioISO, fimISO) => {
+  if (!inicioISO) return [];
+  if (!fimISO || fimISO <= inicioISO) return [inicioISO];
+
+  const [anoIni, mesIni] = inicioISO.split('-').map(Number);
+  const [anoFim, mesFim] = fimISO.split('-').map(Number);
+  if (!anoIni || !mesIni || !anoFim || !mesFim) return [inicioISO];
+
+  const meses = [];
+  let cursor = new Date(anoIni, mesIni - 1, 1);
+  const limite = new Date(anoFim, mesFim - 1, 1);
+  let guarda = 0;
+
+  while (cursor <= limite && guarda < 60) {
+    meses.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`);
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+    guarda += 1;
+  }
+  return meses;
+};
+
 const extrairDadosPorVoz = (texto, categorias) => {
   const textoMinusculo = texto.toLowerCase();
   let valorCentavos = 0;
@@ -255,6 +292,18 @@ export default function App() {
     };
   });
 
+  const [previsoesPorMes, setPrevisoesPorMes] = useState(() => {
+    const salvo = localStorage.getItem('nossobolso_previsoes_por_mes');
+    if (salvo) {
+      try {
+        return sanitizarPrevisoesPorMes(JSON.parse(salvo));
+      } catch (e) {
+        return {};
+      }
+    }
+    return {};
+  });
+
   const [sobrasLiberadas, setSobrasLiberadas] = useState(() => {
     const salvo = localStorage.getItem('nossobolso_sobras_liberadas');
     if (salvo) {
@@ -272,6 +321,11 @@ export default function App() {
   const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState(() => [...CATEGORIAS_PADRAO].filter((c) => !eCategoriaPrevisaoOculta(c)).sort(ordenarAlfabeticoPt)[0] || '');
   const [valorLimiteInput, setValorLimiteInput] = useState('');
   const [editandoPrevisaoChave, setEditandoPrevisaoChave] = useState(null);
+
+  const [mesFiltro, setMesFiltro] = useState(() => obterMesAtualISO());
+  const [escopoPrevisao, setEscopoPrevisao] = useState('padrao');
+  const [mesPrevisaoAlvo, setMesPrevisaoAlvo] = useState(() => obterMesAtualISO());
+  const [mesPrevisaoFim, setMesPrevisaoFim] = useState(() => obterMesAtualISO());
 
   const [transacoes, setTransacoes] = useState(() => {
     const saved = localStorage.getItem('nossobolso_transacoes');
@@ -294,7 +348,6 @@ export default function App() {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 
-  const [mesFiltro, setMesFiltro] = useState(() => obterMesAtualISO());
   const [anoFiltro, setAnoFiltro] = useState(() => String(new Date().getFullYear()));
   const [filtroCategoriaLancamentos, setFiltroCategoriaLancamentos] = useState('todas');
   const [filtroPessoaLancamentos, setFiltroPessoaLancamentos] = useState('meus');
@@ -357,6 +410,12 @@ export default function App() {
       setPerfilLimiteSelecionado(filtroPessoa);
     }
   }, [filtroPessoa, editandoPrevisaoChave]);
+
+  useEffect(() => {
+    if (!editandoPrevisaoChave && escopoPrevisao === 'mes_unico') {
+      setMesPrevisaoAlvo(mesFiltro);
+    }
+  }, [mesFiltro, escopoPrevisao, editandoPrevisaoChave]);
 
   const atalhosAtuais = form.pagador === 'pequena' ? atalhosPequena : atalhosPequeno;
 
@@ -503,6 +562,11 @@ export default function App() {
             setLimitesOrcamento(normalizadoLimites);
             localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(normalizadoLimites));
           }
+          if (dados.previsoesPorMes) {
+            const normalizadoPorMes = sanitizarPrevisoesPorMes(dados.previsoesPorMes);
+            setPrevisoesPorMes(normalizadoPorMes);
+            localStorage.setItem('nossobolso_previsoes_por_mes', JSON.stringify(normalizadoPorMes));
+          }
           if (dados.sobrasLiberadas && typeof dados.sobrasLiberadas === 'object') {
             setSobrasLiberadas(dados.sobrasLiberadas);
             localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(dados.sobrasLiberadas));
@@ -528,7 +592,7 @@ export default function App() {
     carregarDadosNuvem();
   }, [usuario]);
 
-  const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites, novasSobrasLiberadas) => {
+  const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites, novasSobrasLiberadas, novasPrevisoesPorMes) => {
     const categoriasOrdenadasParaSalvar = [...new Set(novasCategorias)].sort(ordenarAlfabeticoPt);
     const limitesSanitizados = novosLimites
       ? {
@@ -539,9 +603,11 @@ export default function App() {
           pequeno: sanitizarMapaLimites(limitesOrcamento?.pequeno),
           pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
         };
+    const porMesSanitizado = sanitizarPrevisoesPorMes(novasPrevisoesPorMes || previsoesPorMes);
 
     localStorage.setItem('nossobolso_categorias', JSON.stringify(categoriasOrdenadasParaSalvar));
     localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(limitesSanitizados));
+    localStorage.setItem('nossobolso_previsoes_por_mes', JSON.stringify(porMesSanitizado));
     if (novasSobrasLiberadas) {
       localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(novasSobrasLiberadas));
     }
@@ -552,6 +618,7 @@ export default function App() {
           perfis: novosPerfis,
           categorias: categoriasOrdenadasParaSalvar,
           limitesOrcamento: limitesSanitizados,
+          previsoesPorMes: porMesSanitizado,
           sobrasLiberadas: novasSobrasLiberadas || sobrasLiberadas,
           atalhosPequeno,
           atalhosPequena
@@ -562,13 +629,26 @@ export default function App() {
     }
   };
 
-  const iniciarEdicaoPrevisao = (perfilAlvo, catKey, valorAtual) => {
+  const obterPrevisoesEfetivasMes = (competenciaAlvo, perfilKey) => {
+    const base = sanitizarMapaLimites(limitesOrcamento?.[perfilKey]);
+    const overrideMes = sanitizarMapaLimites(previsoesPorMes?.[competenciaAlvo]?.[perfilKey]);
+    return { ...base, ...overrideMes };
+  };
+
+  const iniciarEdicaoPrevisao = (perfilAlvo, catKey, valorAtual, mesEspecifico = null) => {
     if (eCategoriaPrevisaoOculta(catKey)) return;
     setPerfilLimiteSelecionado(perfilAlvo);
     setCategoriaSelecionadaLimite(catKey);
     const centavos = Math.round(arredondar2(Number(valorAtual || 0)) * 100);
     setValorLimiteInput(centavos > 0 ? formatarMoedaInput(String(centavos)) : '');
-    setEditandoPrevisaoChave(`${perfilAlvo}::${catKey}`);
+    if (mesEspecifico) {
+      setEscopoPrevisao('mes_unico');
+      setMesPrevisaoAlvo(mesEspecifico);
+      setEditandoPrevisaoChave(`${perfilAlvo}::${catKey}::${mesEspecifico}`);
+    } else {
+      setEscopoPrevisao('padrao');
+      setEditandoPrevisaoChave(`${perfilAlvo}::${catKey}::padrao`);
+    }
   };
 
   const cancelarEdicaoPrevisao = () => {
@@ -585,23 +665,73 @@ export default function App() {
       pequeno: sanitizarMapaLimites(limitesOrcamento?.pequeno),
       pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
     };
+    const novasPorMes = sanitizarPrevisoesPorMes(previsoesPorMes);
 
-    if (valNum > 0) {
-      novosLimites[perfilLimiteSelecionado] = {
-        ...(novosLimites[perfilLimiteSelecionado] || {}),
-        [categoriaSelecionadaLimite]: valNum
-      };
-    } else if (novosLimites[perfilLimiteSelecionado]) {
-      delete novosLimites[perfilLimiteSelecionado][categoriaSelecionadaLimite];
+    if (escopoPrevisao === 'padrao') {
+      if (valNum > 0) {
+        novosLimites[perfilLimiteSelecionado][categoriaSelecionadaLimite] = valNum;
+      } else {
+        delete novosLimites[perfilLimiteSelecionado][categoriaSelecionadaLimite];
+      }
+    } else {
+      const mesesAlvo = escopoPrevisao === 'mes_unico'
+        ? [mesPrevisaoAlvo || mesFiltro]
+        : listarMesesIntervalo(mesPrevisaoAlvo, mesPrevisaoFim);
+
+      mesesAlvo.forEach((m) => {
+        if (!m) return;
+        const mapaMes = {
+          pequeno: sanitizarMapaLimites(novasPorMes[m]?.pequeno),
+          pequena: sanitizarMapaLimites(novasPorMes[m]?.pequena)
+        };
+        const baseCat = novosLimites[perfilLimiteSelecionado]?.[categoriaSelecionadaLimite];
+
+        if (valNum > 0) {
+          if (baseCat !== undefined && arredondar2(baseCat) === valNum) {
+            delete mapaMes[perfilLimiteSelecionado][categoriaSelecionadaLimite];
+          } else {
+            mapaMes[perfilLimiteSelecionado][categoriaSelecionadaLimite] = valNum;
+          }
+        } else {
+          delete mapaMes[perfilLimiteSelecionado][categoriaSelecionadaLimite];
+        }
+
+        if (Object.keys(mapaMes.pequeno).length === 0 && Object.keys(mapaMes.pequena).length === 0) {
+          delete novasPorMes[m];
+        } else {
+          novasPorMes[m] = mapaMes;
+        }
+      });
     }
 
+    const porMesFinal = sanitizarPrevisoesPorMes(novasPorMes);
     setLimitesOrcamento(novosLimites);
-    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas);
+    setPrevisoesPorMes(porMesFinal);
+    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas, porMesFinal);
     setValorLimiteInput('');
     setEditandoPrevisaoChave(null);
   };
 
-  const removerLimiteOrcamento = (perfilAlvo, catKey) => {
+  const removerLimiteOrcamento = (perfilAlvo, catKey, mesEspecifico = null) => {
+    if (mesEspecifico) {
+      const novasPorMes = sanitizarPrevisoesPorMes(previsoesPorMes);
+      if (novasPorMes[mesEspecifico]?.[perfilAlvo]) {
+        delete novasPorMes[mesEspecifico][perfilAlvo][catKey];
+        if (
+          Object.keys(novasPorMes[mesEspecifico].pequeno || {}).length === 0 &&
+          Object.keys(novasPorMes[mesEspecifico].pequena || {}).length === 0
+        ) {
+          delete novasPorMes[mesEspecifico];
+        }
+      }
+      if (editandoPrevisaoChave === `${perfilAlvo}::${catKey}::${mesEspecifico}`) {
+        cancelarEdicaoPrevisao();
+      }
+      setPrevisoesPorMes(novasPorMes);
+      salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, novasPorMes);
+      return;
+    }
+
     const novosLimites = {
       pequeno: sanitizarMapaLimites(limitesOrcamento?.pequeno),
       pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
@@ -609,11 +739,11 @@ export default function App() {
     if (novosLimites[perfilAlvo]) {
       delete novosLimites[perfilAlvo][catKey];
     }
-    if (editandoPrevisaoChave === `${perfilAlvo}::${catKey}`) {
+    if (editandoPrevisaoChave === `${perfilAlvo}::${catKey}::padrao`) {
       cancelarEdicaoPrevisao();
     }
     setLimitesOrcamento(novosLimites);
-    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas);
+    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas, previsoesPorMes);
   };
 
   const alternarLiberacaoSobraMes = (competenciaAlvo, perfilAlvo, catKey, liberar) => {
@@ -639,7 +769,7 @@ export default function App() {
     };
 
     setSobrasLiberadas(novasSobras);
-    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, novasSobras);
+    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, novasSobras, previsoesPorMes);
   };
 
   const liberarEAportarSobraMes = (competenciaAlvo, perfilAlvo, catKey, valorSobra) => {
@@ -998,8 +1128,13 @@ export default function App() {
     const vaGastoCasal = arredondar2(gastosPequenoVA + gastosPequenaVA);
     const vaDisponivelCasal = arredondar2(vaBaseCasal - vaGastoCasal);
 
-    const previsoesPequeno = sanitizarMapaLimites(limitesOrcamento?.pequeno);
-    const previsoesPequena = sanitizarMapaLimites(limitesOrcamento?.pequena);
+    const previsoesPequeno = modoVisualizacaoDashboard === 'mes'
+      ? obterPrevisoesEfetivasMes(mesFiltro, 'pequeno')
+      : sanitizarMapaLimites(limitesOrcamento?.pequeno);
+    const previsoesPequena = modoVisualizacaoDashboard === 'mes'
+      ? obterPrevisoesEfetivasMes(mesFiltro, 'pequena')
+      : sanitizarMapaLimites(limitesOrcamento?.pequena);
+
     const liberadasMesPequeno = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequeno || {}) : {};
     const liberadasMesPequena = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequena || {}) : {};
 
@@ -1103,7 +1238,7 @@ export default function App() {
       reembolsoIntegralPequenaRecebe: arredondar2(reembolsoIntegralPequenaRecebe),
       saldoLiquidoPequeno
     };
-  }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
+  }, [transacoes, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, previsoesPorMes, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
 
   const dadosRelatorio = useMemo(() => {
     const mesAnterior = obterMesAnteriorISO(mesFiltro);
@@ -1254,8 +1389,20 @@ export default function App() {
   }, [transacoes, mesFiltro, filtroPessoa, perfis]);
 
   const previsoesExibidasDashboard = useMemo(() => {
-    const prevPequeno = sanitizarMapaLimites(limitesOrcamento?.pequeno);
-    const prevPequena = sanitizarMapaLimites(limitesOrcamento?.pequena);
+    const prevPequeno = modoVisualizacaoDashboard === 'mes'
+      ? obterPrevisoesEfetivasMes(mesFiltro, 'pequeno')
+      : sanitizarMapaLimites(limitesOrcamento?.pequeno);
+    const prevPequena = modoVisualizacaoDashboard === 'mes'
+      ? obterPrevisoesEfetivasMes(mesFiltro, 'pequena')
+      : sanitizarMapaLimites(limitesOrcamento?.pequena);
+
+    const overridePequenoMes = modoVisualizacaoDashboard === 'mes'
+      ? sanitizarMapaLimites(previsoesPorMes?.[mesFiltro]?.pequeno)
+      : {};
+    const overridePequenaMes = modoVisualizacaoDashboard === 'mes'
+      ? sanitizarMapaLimites(previsoesPorMes?.[mesFiltro]?.pequena)
+      : {};
+
     const libPequeno = sobrasLiberadas?.[mesFiltro]?.pequeno || {};
     const libPequena = sobrasLiberadas?.[mesFiltro]?.pequena || {};
     const fator = modoVisualizacaoDashboard === 'ano' ? 12 : 1;
@@ -1270,6 +1417,7 @@ export default function App() {
           const gastoAtual = arredondar2(calculos.gastosPrevisaoPorCategoriaPequeno[cat] || 0);
           const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoAtual));
           const liberada = Boolean(libPequeno[cat]);
+          const temOverrideMes = overridePequenoMes[cat] !== undefined;
 
           return {
             cat,
@@ -1278,6 +1426,7 @@ export default function App() {
             gastoAtual,
             sobraDisponivel,
             liberada,
+            temOverrideMes,
             perfilKey: 'pequeno',
             detalhePessoa: 'Pequeno'
           };
@@ -1294,6 +1443,7 @@ export default function App() {
           const gastoAtual = arredondar2(calculos.gastosPrevisaoPorCategoriaPequena[cat] || 0);
           const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoAtual));
           const liberada = Boolean(libPequena[cat]);
+          const temOverrideMes = overridePequenaMes[cat] !== undefined;
 
           return {
             cat,
@@ -1302,6 +1452,7 @@ export default function App() {
             gastoAtual,
             sobraDisponivel,
             liberada,
+            temOverrideMes,
             perfilKey: 'pequena',
             detalhePessoa: 'Pequena'
           };
@@ -1330,6 +1481,9 @@ export default function App() {
           (limPequenoMensal <= 0 || Boolean(libPequeno[cat])) &&
           (limPequenaMensal <= 0 || Boolean(libPequena[cat]));
 
+        const temOverrideMes =
+          overridePequenoMes[cat] !== undefined || overridePequenaMes[cat] !== undefined;
+
         const quemTem = [];
         if (limPequenoMensal > 0) quemTem.push('Pequeno');
         if (limPequenaMensal > 0) quemTem.push('Pequena');
@@ -1341,12 +1495,37 @@ export default function App() {
           gastoAtual: gastoSoma,
           sobraDisponivel: sobraSoma,
           liberada: todosLiberaram,
+          temOverrideMes,
           perfilKey: null,
           detalhePessoa: quemTem.join(' + ')
         };
       })
       .filter((item) => item.limite > 0);
-  }, [limitesOrcamento, sobrasLiberadas, mesFiltro, filtroPessoa, calculos, modoVisualizacaoDashboard]);
+  }, [limitesOrcamento, previsoesPorMes, sobrasLiberadas, mesFiltro, filtroPessoa, calculos, modoVisualizacaoDashboard]);
+
+  const ajustesMesSelecionadoLista = useMemo(() => {
+    const mapaMes = previsoesPorMes?.[mesFiltro];
+    if (!mapaMes || typeof mapaMes !== 'object') return [];
+
+    const itens = [];
+    ['pequeno', 'pequena'].forEach((pKey) => {
+      const entries = Object.entries(sanitizarMapaLimites(mapaMes[pKey]))
+        .sort(([catA], [catB]) => ordenarAlfabeticoPt(catA, catB));
+
+      entries.forEach(([cat, valorMes]) => {
+        const valorPadrao = arredondar2(Number(limitesOrcamento?.[pKey]?.[cat]) || 0);
+        itens.push({
+          perfilKey: pKey,
+          nomePerfil: pKey === 'pequeno' ? 'Pequeno' : 'Pequena',
+          cat,
+          valorMes: arredondar2(valorMes),
+          valorPadrao
+        });
+      });
+    });
+
+    return itens;
+  }, [previsoesPorMes, mesFiltro, limitesOrcamento]);
 
   const handleSalvarTransacao = async (e) => {
     e.preventDefault();
@@ -2084,14 +2263,14 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="w-5 h-5 text-amber-400"/>
                     <h3 className="font-bold text-sm sm:text-base">
-                      Previsões Mensais {modoVisualizacaoDashboard === 'ano' ? '(Projeção Anual 12x)' : ''} {filtroPessoa === 'todos' ? '(Soma do Casal)' : filtroPessoa === 'pequeno' ? '(Pequeno)' : '(Pequena)'}
+                      Previsões {modoVisualizacaoDashboard === 'mes' ? `(${mesFiltro})` : `(Projeção Anual 12x • ${anoFiltro})`} {filtroPessoa === 'todos' ? '(Soma do Casal)' : filtroPessoa === 'pequeno' ? '(Pequeno)' : '(Pequena)'}
                     </h3>
                   </div>
                   <span className="text-[11px] text-slate-400">Ordem alfabética</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {previsoesExibidasDashboard.map(({ cat, limite, gastoAtual, sobraDisponivel, liberada, perfilKey, detalhePessoa }) => {
+                  {previsoesExibidasDashboard.map(({ cat, limite, gastoAtual, sobraDisponivel, liberada, temOverrideMes, perfilKey, detalhePessoa }) => {
                     const percentual = limite > 0 ? (gastoAtual / limite) * 100 : 0;
                     
                     let corBarra = 'bg-emerald-500';
@@ -2111,11 +2290,16 @@ export default function App() {
                     return (
                       <div key={cat} className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-700' : 'bg-slate-50 border-slate-200'} space-y-2`}>
                         <div className="flex justify-between items-center text-xs gap-2">
-                          <div className="truncate pr-1">
+                          <div className="truncate pr-1 flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold">{cat}</span>
                             {filtroPessoa === 'todos' && detalhePessoa && (
-                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-300 font-semibold">
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-300 font-semibold">
                                 {detalhePessoa}
+                              </span>
+                            )}
+                            {modoVisualizacaoDashboard === 'mes' && temOverrideMes && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">
+                                Ajuste {mesFiltro}
                               </span>
                             )}
                           </div>
@@ -2586,7 +2770,7 @@ export default function App() {
                     <AlertTriangle className="w-5 h-5 text-amber-500"/> Previsões Mensais por Perfil
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Valores mensais opcionais por categoria (em ordem alfabética). Categorias de VA não entram em previsões.
+                    Defina o valor padrão ou altere apenas para 1 mês específico ou intervalo de meses. Categorias de VA não entram em previsões.
                   </p>
                 </div>
                 <div className="flex gap-1.5">
@@ -2615,36 +2799,103 @@ export default function App() {
                 </div>
               </div>
 
-              <form onSubmit={handleSalvarLimiteOrcamento} className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                <select
-                  value={categoriaSelecionadaLimite}
-                  onChange={(e) => {
-                    const novaCat = e.target.value;
-                    setCategoriaSelecionadaLimite(novaCat);
-                    const existente = limitesOrcamento?.[perfilLimiteSelecionado]?.[novaCat];
-                    if (existente !== undefined && Number(existente) > 0) {
-                      const centavos = Math.round(arredondar2(Number(existente)) * 100);
-                      setValorLimiteInput(formatarMoedaInput(String(centavos)));
-                      setEditandoPrevisaoChave(`${perfilLimiteSelecionado}::${novaCat}`);
-                    } else if (editandoPrevisaoChave) {
-                      cancelarEdicaoPrevisao();
-                    }
-                  }}
-                  className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                >
-                  {categoriasPrevisaoDisponiveis.map(cat => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
-                <input 
-                  type="text" placeholder={`Valor mensal ${perfilLimiteSelecionado === 'pequeno' ? 'Pequeno' : 'Pequena'} (R$ 0,00)`}
-                  value={valorLimiteInput}
-                  onChange={(e) => setValorLimiteInput(formatarMoedaInput(e.target.value))}
-                  className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
-                />
+              <form onSubmit={handleSalvarLimiteOrcamento} className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <select
+                    value={categoriaSelecionadaLimite}
+                    onChange={(e) => {
+                      const novaCat = e.target.value;
+                      setCategoriaSelecionadaLimite(novaCat);
+                      const valorBase = limitesOrcamento?.[perfilLimiteSelecionado]?.[novaCat];
+                      const valorMesAtual = previsoesPorMes?.[mesPrevisaoAlvo]?.[perfilLimiteSelecionado]?.[novaCat];
+                      const existente = escopoPrevisao === 'padrao' ? valorBase : (valorMesAtual ?? valorBase);
+
+                      if (existente !== undefined && Number(existente) > 0) {
+                        const centavos = Math.round(arredondar2(Number(existente)) * 100);
+                        setValorLimiteInput(formatarMoedaInput(String(centavos)));
+                      } else if (editandoPrevisaoChave) {
+                        cancelarEdicaoPrevisao();
+                      }
+                    }}
+                    className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                  >
+                    {categoriasPrevisaoDisponiveis.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={escopoPrevisao}
+                    onChange={(e) => {
+                      const novoEscopo = e.target.value;
+                      setEscopoPrevisao(novoEscopo);
+                      if (novoEscopo !== 'padrao' && !mesPrevisaoAlvo) {
+                        setMesPrevisaoAlvo(mesFiltro);
+                      }
+                      if (novoEscopo === 'intervalo' && (!mesPrevisaoFim || mesPrevisaoFim < (mesPrevisaoAlvo || mesFiltro))) {
+                        setMesPrevisaoFim(mesPrevisaoAlvo || mesFiltro);
+                      }
+                    }}
+                    className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                  >
+                    <option value="padrao">Padrão (todos os meses)</option>
+                    <option value="mes_unico">Apenas 1 mês específico</option>
+                    <option value="intervalo">Vários meses (intervalo)</option>
+                  </select>
+
+                  <input 
+                    type="text" placeholder={`Valor ${perfilLimiteSelecionado === 'pequeno' ? 'Pequeno' : 'Pequena'} (R$ 0,00)`}
+                    value={valorLimiteInput}
+                    onChange={(e) => setValorLimiteInput(formatarMoedaInput(e.target.value))}
+                    className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                  />
+                </div>
+
+                {escopoPrevisao !== 'padrao' && (
+                  <div className={`p-3 rounded-xl border grid grid-cols-1 ${escopoPrevisao === 'intervalo' ? 'sm:grid-cols-2' : 'sm:grid-cols-1'} gap-2.5 ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                        {escopoPrevisao === 'mes_unico' ? 'Mês Específico' : 'Mês Inicial'}
+                      </label>
+                      <input
+                        type="month"
+                        value={mesPrevisaoAlvo}
+                        onChange={(e) => {
+                          setMesPrevisaoAlvo(e.target.value);
+                          if (escopoPrevisao === 'intervalo' && mesPrevisaoFim < e.target.value) {
+                            setMesPrevisaoFim(e.target.value);
+                          }
+                        }}
+                        className={`w-full text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                      />
+                    </div>
+
+                    {escopoPrevisao === 'intervalo' && (
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                          Mês Final
+                        </label>
+                        <input
+                          type="month"
+                          min={mesPrevisaoAlvo}
+                          value={mesPrevisaoFim}
+                          onChange={(e) => setMesPrevisaoFim(e.target.value)}
+                          className={`w-full text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex gap-1.5">
                   <button type="submit" className="flex-1 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
-                    {editandoPrevisaoChave ? 'Atualizar Previsão' : 'Salvar Previsão'}
+                    {editandoPrevisaoChave
+                      ? 'Atualizar Previsão'
+                      : escopoPrevisao === 'padrao'
+                        ? 'Salvar Previsão Padrão'
+                        : escopoPrevisao === 'mes_unico'
+                          ? `Salvar Apenas para ${mesPrevisaoAlvo || mesFiltro}`
+                          : `Salvar para ${listarMesesIntervalo(mesPrevisaoAlvo, mesPrevisaoFim).length} Mês(es)`}
                   </button>
                   {editandoPrevisaoChave && (
                     <button
@@ -2677,21 +2928,21 @@ export default function App() {
                     >
                       <div className="flex items-center justify-between">
                         <span className={`text-xs font-bold ${pKey === 'pequeno' ? 'text-cyan-400' : 'text-pink-400'}`}>
-                          {pKey === 'pequeno' ? 'Pequeno' : 'Pequena'}
+                          {pKey === 'pequeno' ? 'Pequeno' : 'Pequena'} (Padrão)
                         </span>
                         <span className="text-[11px] font-bold text-amber-300">
-                          Total Mensal: R$ {somaPerfil.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                          Base Mensal: R$ {somaPerfil.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                         </span>
                       </div>
 
                       {listaCat.length === 0 ? (
                         <p className="text-[11px] text-slate-400 italic py-2">
-                          Sem previsão cadastrada (opcional).
+                          Sem previsão padrão cadastrada (opcional).
                         </p>
                       ) : (
                         <div className="space-y-1.5 max-h-56 overflow-y-auto">
                           {listaCat.map(([cat, limite]) => {
-                            const emEdicao = editandoPrevisaoChave === `${pKey}::${cat}`;
+                            const emEdicao = editandoPrevisaoChave === `${pKey}::${cat}::padrao`;
                             return (
                               <div
                                 key={cat}
@@ -2706,17 +2957,17 @@ export default function App() {
                                 <div className="flex items-center gap-1 shrink-0">
                                   <button
                                     type="button"
-                                    onClick={() => iniciarEdicaoPrevisao(pKey, cat, limite)}
+                                    onClick={() => iniciarEdicaoPrevisao(pKey, cat, limite, null)}
                                     className="text-slate-400 hover:text-amber-400 p-1"
-                                    title="Calibrar valor da previsão"
+                                    title="Editar previsão padrão"
                                   >
                                     <Edit3 className="w-4 h-4"/>
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => removerLimiteOrcamento(pKey, cat)}
+                                    onClick={() => removerLimiteOrcamento(pKey, cat, null)}
                                     className="text-slate-400 hover:text-rose-500 p-1"
-                                    title="Remover previsão"
+                                    title="Remover previsão padrão"
                                   >
                                     <Trash2 className="w-4 h-4"/>
                                   </button>
@@ -2731,8 +2982,70 @@ export default function App() {
                 })}
               </div>
 
+              <div className={`p-3.5 rounded-xl border space-y-2.5 ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-300">
+                    Ajustes Específicos no Mês Selecionado ({mesFiltro})
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {ajustesMesSelecionadoLista.length} ajuste(s) ativo(s)
+                  </span>
+                </div>
+
+                {ajustesMesSelecionadoLista.length === 0 ? (
+                  <p className="text-[11px] text-slate-400 italic">
+                    Nenhum ajuste pontual para {mesFiltro}. Este mês está seguindo as previsões padrão.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {ajustesMesSelecionadoLista.map((item) => {
+                      const emEdicaoMes = editandoPrevisaoChave === `${item.perfilKey}::${item.cat}::${mesFiltro}`;
+                      return (
+                        <div
+                          key={`${item.perfilKey}-${item.cat}`}
+                          className={`flex justify-between items-center p-2 rounded-lg border ${emEdicaoMes ? 'border-amber-500 bg-amber-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'}`}
+                        >
+                          <div className="pr-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${item.perfilKey === 'pequeno' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-pink-500/20 text-pink-300'}`}>
+                                {item.nomePerfil}
+                              </span>
+                              <span className="text-xs font-medium">{item.cat}</span>
+                            </div>
+                            <span className="text-[11px] font-bold text-amber-400 block mt-0.5">
+                              Em {mesFiltro}: R$ {item.valorMes.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                              {item.valorPadrao > 0 && (
+                                <span className="text-slate-400 font-normal"> (Padrão: R$ {item.valorPadrao.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})</span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => iniciarEdicaoPrevisao(item.perfilKey, item.cat, item.valorMes, mesFiltro)}
+                              className="text-slate-400 hover:text-amber-400 p-1"
+                              title={`Editar previsão apenas em ${mesFiltro}`}
+                            >
+                              <Edit3 className="w-4 h-4"/>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removerLimiteOrcamento(item.perfilKey, item.cat, mesFiltro)}
+                              className="text-slate-400 hover:text-rose-500 p-1"
+                              title={`Remover ajuste de ${mesFiltro} e voltar ao padrão`}
+                            >
+                              <Trash2 className="w-4 h-4"/>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className={`p-3 rounded-xl border flex items-center justify-between text-xs ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
-                <span className="font-semibold text-slate-300">Soma das Previsões Mensais do Casal:</span>
+                <span className="font-semibold text-slate-300">Soma das Previsões Padrão Mensais do Casal:</span>
                 <span className="font-bold text-amber-400">
                   R$ {(
                     Object.entries(limitesOrcamento?.pequeno || {}).filter(([c]) => !eCategoriaPrevisaoOculta(c)).reduce((a, [, b]) => arredondar2(a + Number(b || 0)), 0) +
