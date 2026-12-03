@@ -920,8 +920,8 @@ export default function App() {
         gastosPequenoVA = arredondar2(gastosPequenoVA + pesoNoOrcamentoPequeno);
         gastosPequenaVA = arredondar2(gastosPequenaVA + pesoNoOrcamentoPequena);
       } else {
-        gastosPequenoSalario += pesoNoOrcamentoPequeno;
-        gastosPequenaSalario += pesoNoOrcamentoPequena;
+        gastosPequenoSalario = arredondar2(gastosPequenoSalario + pesoNoOrcamentoPequeno);
+        gastosPequenaSalario = arredondar2(gastosPequenaSalario + pesoNoOrcamentoPequena);
 
         if (pesoNoOrcamentoPequeno > 0) {
           gastosSalarioPorCategoriaPequeno[cat] = arredondar2((gastosSalarioPorCategoriaPequeno[cat] || 0) + pesoNoOrcamentoPequeno);
@@ -944,26 +944,41 @@ export default function App() {
     const liberadasMesPequeno = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequeno || {}) : {};
     const liberadasMesPequena = modoVisualizacaoDashboard === 'mes' ? (sobrasLiberadas?.[mesFiltro]?.pequena || {}) : {};
 
-    const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatSalario, previsoesPessoa, liberadasPessoa) => {
-      let ajustePrevisoes = 0;
+    // Calcula apenas a sobra ainda não consumida da previsão para não somar previsão + gasto já realizado
+    const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatTotal, previsoesPessoa, liberadasPessoa) => {
+      let reservaRestantePrevisoes = 0;
       const categoriasPrevistas = Object.keys(previsoesPessoa || {}).sort(ordenarAlfabeticoPt);
 
       categoriasPrevistas.forEach((cat) => {
         const previsaoMensalCat = arredondar2(Number(previsoesPessoa[cat]) || 0);
         if (previsaoMensalCat <= 0) return;
-        const gastoRealCat = arredondar2(gastosPorCatSalario[cat] || 0);
+
+        const gastoRealCat = arredondar2(gastosPorCatTotal[cat] || 0);
         const sobraLiberada = Boolean(liberadasPessoa?.[cat]);
-        const previsaoEfetivaMensal = sobraLiberada ? Math.min(previsaoMensalCat, gastoRealCat) : previsaoMensalCat;
-        const previsaoPeriodoCat = arredondar2(previsaoEfetivaMensal * fatorMultiplicador);
-        const comprometidoCat = Math.max(gastoRealCat, previsaoPeriodoCat);
-        ajustePrevisoes += arredondar2(comprometidoCat - gastoRealCat);
+        const previsaoPeriodoCat = arredondar2(previsaoMensalCat * fatorMultiplicador);
+
+        if (!sobraLiberada && previsaoPeriodoCat > gastoRealCat) {
+          reservaRestantePrevisoes = arredondar2(
+            reservaRestantePrevisoes + (previsaoPeriodoCat - gastoRealCat)
+          );
+        }
       });
 
-      return arredondar2(totalSalarioGasto + ajustePrevisoes);
+      return arredondar2(totalSalarioGasto + reservaRestantePrevisoes);
     };
 
-    const comprometidoSalarioPequeno = calcularDescontoComPrevisoes(gastosPequenoSalario, gastosSalarioPorCategoriaPequeno, previsoesPequeno, liberadasMesPequeno);
-    const comprometidoSalarioPequena = calcularDescontoComPrevisoes(gastosPequenaSalario, gastosSalarioPorCategoriaPequena, previsoesPequena, liberadasMesPequena);
+    const comprometidoSalarioPequeno = calcularDescontoComPrevisoes(
+      gastosPequenoSalario,
+      gastosPorCategoriaPequeno,
+      previsoesPequeno,
+      liberadasMesPequeno
+    );
+    const comprometidoSalarioPequena = calcularDescontoComPrevisoes(
+      gastosPequenaSalario,
+      gastosPorCategoriaPequena,
+      previsoesPequena,
+      liberadasMesPequena
+    );
 
     const orcamentoLivrePequeno = arredondar2((salarioPequeno * fatorMultiplicador) - (metaPequeno * fatorMultiplicador) - comprometidoSalarioPequeno);
     const orcamentoLivrePequena = arredondar2((salarioPequena * fatorMultiplicador) - (metaPequena * fatorMultiplicador) - comprometidoSalarioPequena);
@@ -1168,9 +1183,8 @@ export default function App() {
           const limiteMensal = arredondar2(Number(val));
           const limite = arredondar2(limiteMensal * fator);
           const gastoAtual = arredondar2(calculos.gastosPorCategoriaPequeno[cat] || 0);
-          const gastoSalario = arredondar2(calculos.gastosSalarioPorCategoriaPequeno[cat] || 0);
           const liberada = Boolean(libPequeno[cat]);
-          const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoSalario));
+          const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoAtual));
 
           return {
             cat,
@@ -1193,9 +1207,8 @@ export default function App() {
           const limiteMensal = arredondar2(Number(val));
           const limite = arredondar2(limiteMensal * fator);
           const gastoAtual = arredondar2(calculos.gastosPorCategoriaPequena[cat] || 0);
-          const gastoSalario = arredondar2(calculos.gastosSalarioPorCategoriaPequena[cat] || 0);
           const liberada = Boolean(libPequena[cat]);
-          const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoSalario));
+          const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoAtual));
 
           return {
             cat,
@@ -1217,12 +1230,17 @@ export default function App() {
         const limPequenaMensal = arredondar2(Number(prevPequena[cat]) || 0);
         const limiteMensalSoma = arredondar2(limPequenoMensal + limPequenaMensal);
         const limiteSoma = arredondar2(limiteMensalSoma * fator);
-        const gastoSoma = arredondar2(
-          (calculos.gastosPorCategoriaPequeno[cat] || 0) + (calculos.gastosPorCategoriaPequena[cat] || 0)
-        );
-        const sobraPequeno = libPequeno[cat] ? 0 : arredondar2(Math.max(0, limPequenoMensal - (calculos.gastosSalarioPorCategoriaPequeno[cat] || 0)));
-        const sobraPequena = libPequena[cat] ? 0 : arredondar2(Math.max(0, limPequenaMensal - (calculos.gastosSalarioPorCategoriaPequena[cat] || 0)));
+        const gastoPequenoCat = arredondar2(calculos.gastosPorCategoriaPequeno[cat] || 0);
+        const gastoPequenaCat = arredondar2(calculos.gastosPorCategoriaPequena[cat] || 0);
+        const gastoSoma = arredondar2(gastoPequenoCat + gastoPequenaCat);
+
+        const sobraPequeno = libPequeno[cat] ? 0 : arredondar2(Math.max(0, limPequenoMensal - gastoPequenoCat));
+        const sobraPequena = libPequena[cat] ? 0 : arredondar2(Math.max(0, limPequenaMensal - gastoPequenaCat));
         const sobraSoma = arredondar2(sobraPequeno + sobraPequena);
+
+        const todosLiberaram =
+          (limPequenoMensal <= 0 || Boolean(libPequeno[cat])) &&
+          (limPequenaMensal <= 0 || Boolean(libPequena[cat]));
 
         const quemTem = [];
         if (limPequenoMensal > 0) quemTem.push('Pequeno');
@@ -1234,7 +1252,7 @@ export default function App() {
           limite: limiteSoma,
           gastoAtual: gastoSoma,
           sobraDisponivel: sobraSoma,
-          liberada: Boolean(libPequeno[cat] || libPequena[cat]),
+          liberada: todosLiberaram,
           perfilKey: null,
           detalhePessoa: quemTem.join(' + ')
         };
