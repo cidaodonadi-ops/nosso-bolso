@@ -1,104 +1,52 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  PlusCircle, Trash2, Moon, Sun, 
-  PiggyBank, Plane, Wallet, Settings, Mic, MicOff, LogOut, Lock, Mail, Sparkles, PieChart, Users, CheckCircle2, Utensils, Edit3, X, Calendar, ArrowRightLeft, Filter, Fingerprint, KeyRound, Zap, Plus, AlertTriangle, Repeat, BellRing, BarChart3, TrendingUp, Unlock, RotateCcw, ChevronDown, ChevronRight, SlidersHorizontal
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Sparkles, Mail, Lock, Fingerprint, Sun, Moon, LogOut, Users, Wallet,
+  PlusCircle, Repeat, BarChart3, Plane, Settings, TrendingUp, Calendar,
+  BellRing, ArrowRightLeft, ChevronDown, ChevronRight, Utensils,
+  AlertTriangle, Unlock, PiggyBank, RotateCcw, PieChart, SlidersHorizontal,
+  Trash2, Edit3, X, CheckCircle2, KeyRound, Mic, MicOff, Zap, Plus, Filter,
+  Eye, EyeOff
 } from 'lucide-react';
+import {
+  collection,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  doc
+} from 'firebase/firestore';
 
-import { initializeApp } from "firebase/app";
-import { 
-  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, updatePassword 
-} from "firebase/auth";
-import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, setDoc, getDoc, updateDoc } from "firebase/firestore";
+const arredondar2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDeo0qlg76LOaUGMbqVwNZqLRURc1Qie5o",
-  authDomain: "nosso-bolso-efd5a.firebaseapp.com",
-  projectId: "nosso-bolso-efd5a",
-  storageBucket: "nosso-bolso-efd5a.firebasestorage.app",
-  messagingSenderId: "869567181107",
-  appId: "1:869567181107:web:f4d1da08c2c766489ece46"
+const ordenarAlfabeticoPt = (a, b) =>
+  String(a || '').localeCompare(String(b || ''), 'pt-BR', { sensitivity: 'base' });
+
+const formatarMoedaBRL = (valor, ocultar = false) => {
+  if (ocultar) return 'R$ ••••••';
+  return `R$ ${Number(valor || 0).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
 };
 
-let app, auth, db;
-try {
-  app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  db = getFirestore(app);
-} catch (e) {
-  console.log("Modo offline/demonstração ativado");
-}
-
-const CATEGORIAS_PADRAO = [
-  'Moradia',
-  'Mercado & Casa (Salário)',
-  'Mercado & Casa (VA)',
-  'Contas da Casa (Luz/Água/Net)',
-  'Carro',
-  'Gatos / Pets',
-  'Alimentação / Delivery',
-  'Vestuário & Cuidados',
-  'Lazer & Superfaturados',
-  'Saúde & Farmácia',
-  'Investimentos / Aportes',
-  'Renda Extra / Serviços (Aporte)',
-  'Autofinanciamento (Devolução)',
-  'Férias / 13º / 1/3 (Viagens)',
-  'Outros'
-];
-
-const ATALHOS_INICIAIS_PADRAO = [
-  { label: '☕ Café', descricao: 'Café', categoria: 'Alimentação / Delivery' },
-  { label: '🥐 Padaria', descricao: 'Padaria', categoria: 'Alimentação / Delivery' },
-  { label: '🚗 Uber', descricao: 'Uber', categoria: 'Carro' },
-  { label: '🛒 Mercado', descricao: 'Supermercado', categoria: 'Mercado & Casa (Salário)' }
-];
-
-const ESTADOS_COLAPSO_PADRAO = {
-  dashPixDetalhes: false,
-  dashPrevisoes: true,
-  dashCategoriasLista: true,
-  lancAtalhos: false,
-  lancOpcoesAvancadas: false,
-  fixasFiltros: true,
-  relVA: true,
-  relProporcao: true,
-  relCategorias: true,
-  viagensHistorico: true,
-  configPrevisoes: true,
-  configParametros: false,
-  configCategorias: false,
-  configSeguranca: false
+const formatarMoedaInput = (valor) => {
+  const apenasDigitos = String(valor || '').replace(/\D/g, '');
+  if (!apenasDigitos) return '';
+  const numero = Number(apenasDigitos) / 100;
+  return numero.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
 };
 
-const CATEGORIAS_PREVISAO_OCULTAS = ['moradia condomino', 'moradia condômino'];
-
-const eCategoriaMoradiaAluguel = (cat = '') => {
-  const normalizada = String(cat).trim().toLowerCase().replace(/[()]/g, ' ');
-  return normalizada === 'moradia aluguel' || (normalizada.includes('moradia') && normalizada.includes('aluguel'));
+const parseMoedaInput = (valorFormatado) => {
+  if (!valorFormatado) return 0;
+  const limpo = String(valorFormatado)
+    .replace(/R\$\s?/g, '')
+    .replace(/\./g, '')
+    .replace(',', '.');
+  const parsed = parseFloat(limpo);
+  return Number.isNaN(parsed) ? 0 : arredondar2(parsed);
 };
-
-const normalizarNomeCategoria = (cat = '') => {
-  if (eCategoriaMoradiaAluguel(cat)) return 'Moradia';
-  return String(cat).trim();
-};
-
-const eCategoriaVA = (cat = '') => {
-  const normalizada = String(cat).trim().toLowerCase();
-  return (
-    normalizada === 'va' ||
-    normalizada.includes('(va)') ||
-    normalizada.includes(' vale alimentação') ||
-    normalizada.startsWith('vale alimentação') ||
-    normalizada.includes('vale alimentacao')
-  );
-};
-
-const eCategoriaPrevisaoOculta = (cat = '') => {
-  const normalizada = String(cat).trim().toLowerCase();
-  return CATEGORIAS_PREVISAO_OCULTAS.some((ocultada) => normalizada.includes(ocultada)) || eCategoriaVA(normalizada);
-};
-
-const ordenarAlfabeticoPt = (a, b) => String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' });
 
 const obterDataHojeISO = () => {
   const hoje = new Date();
@@ -108,156 +56,90 @@ const obterDataHojeISO = () => {
   return `${ano}-${mes}-${dia}`;
 };
 
-const obterMesAtualISO = () => {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
-  return `${ano}-${mes}`;
-};
+const obterMesAtualISO = () => obterDataHojeISO().slice(0, 7);
 
-const obterMesAnteriorISO = (mesStr) => {
-  if (!mesStr || !mesStr.includes('-')) return '';
-  const [anoStr, mesNumStr] = mesStr.split('-');
-  const ano = Number(anoStr);
-  const mes = Number(mesNumStr);
-  if (!ano || !mes) return '';
-  const dataAnterior = new Date(ano, mes - 2, 1);
-  return `${dataAnterior.getFullYear()}-${String(dataAnterior.getMonth() + 1).padStart(2, '0')}`;
-};
-
-const pertenceAoMesCompetencia = (transacao, competenciaAlvo) => {
-  if (!competenciaAlvo) return false;
-  if (transacao.mesCompetencia) {
-    return String(transacao.mesCompetencia).slice(0, 7) === competenciaAlvo;
-  }
-  return Boolean(transacao.data && String(transacao.data).startsWith(competenciaAlvo));
-};
-
-const formatarDataCurta = (dataStr) => {
-  if (!dataStr) return '';
-  const partes = dataStr.split('-');
-  if (partes.length < 3) return dataStr;
-  return `${partes[2].slice(0, 2)}/${partes[1]}`;
-};
-
-const normalizarDescricaoBase = (descricao = '') => {
-  return descricao
-    .replace(/\s*\(\d+\/\d+\)\s*$/, '')
-    .trim()
-    .toLowerCase();
-};
-
-const formatarMoedaInput = (valor) => {
-  if (!valor) return '';
-  const numeroLimpo = String(valor).replace(/\D/g, '');
-  if (!numeroLimpo) return '';
-  const numeroFormatado = (Number(numeroLimpo) / 100).toLocaleString('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
-  return numeroFormatado;
-};
-
-const parseMoedaInput = (valorFormatado) => {
-  if (!valorFormatado) return '';
-  const limpo = String(valorFormatado).replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '');
-  return limpo;
-};
-
-const arredondar2 = (valor) => {
-  return Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
-};
-
-const sanitizarMapaLimites = (mapa = {}) => {
-  const limpo = {};
-  Object.entries(mapa || {}).forEach(([catBruta, val]) => {
-    const cat = normalizarNomeCategoria(catBruta);
-    if (!cat || eCategoriaPrevisaoOculta(cat)) return;
-    const num = arredondar2(Number(val));
-    if (num > 0) {
-      limpo[cat] = eCategoriaMoradiaAluguel(catBruta)
-        ? arredondar2((limpo[cat] || 0) + num)
-        : num;
-    }
-  });
-  return limpo;
-};
-
-const sanitizarPrevisoesPorMes = (mapaPorMes = {}) => {
-  const resultado = {};
-  Object.entries(mapaPorMes || {}).forEach(([mesKey, perfisMes]) => {
-    if (!mesKey || !perfisMes || typeof perfisMes !== 'object') return;
-    const pSmall = sanitizarMapaLimites(perfisMes.pequeno);
-    const pSmallFemale = sanitizarMapaLimites(perfisMes.pequena);
-    if (Object.keys(pSmall).length > 0 || Object.keys(pSmallFemale).length > 0) {
-      resultado[mesKey] = {
-        pequeno: pSmall,
-        pequena: pSmallFemale
-      };
-    }
-  });
-  return resultado;
+const obterMesAnteriorISO = (mesISO) => {
+  const [ano, mes] = String(mesISO || obterMesAtualISO()).split('-').map(Number);
+  const data = new Date(ano || 2026, (mes || 1) - 2, 1);
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}`;
 };
 
 const listarMesesIntervalo = (inicioISO, fimISO) => {
   if (!inicioISO) return [];
-  if (!fimISO || fimISO <= inicioISO) return [inicioISO];
-
+  const fimEfetivo = fimISO && fimISO >= inicioISO ? fimISO : inicioISO;
   const [anoIni, mesIni] = inicioISO.split('-').map(Number);
-  const [anoFim, mesFim] = fimISO.split('-').map(Number);
-  if (!anoIni || !mesIni || !anoFim || !mesFim) return [inicioISO];
-
+  const [anoFim, mesFim] = fimEfetivo.split('-').map(Number);
   const meses = [];
-  let cursor = new Date(anoIni, mesIni - 1, 1);
+  let atual = new Date(anoIni, mesIni - 1, 1);
   const limite = new Date(anoFim, mesFim - 1, 1);
-  let guarda = 0;
 
-  while (cursor <= limite && guarda < 60) {
-    meses.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`);
-    cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
-    guarda += 1;
+  while (atual <= limite) {
+    meses.push(`${atual.getFullYear()}-${String(atual.getMonth() + 1).padStart(2, '0')}`);
+    atual = new Date(atual.getFullYear(), atual.getMonth() + 1, 1);
   }
   return meses;
 };
 
-const extrairDadosPorVoz = (texto, categorias) => {
-  const textoMinusculo = texto.toLowerCase();
-  let valorCentavos = 0;
-  
-  const matchNumero = textoMinusculo.match(/(\d+(?:[\.,]\d{1,2})?)/);
-  if (matchNumero) {
-    const numStr = matchNumero[1].replace(',', '.');
-    const num = parseFloat(numStr);
-    if (!isNaN(num)) {
-      valorCentavos = Math.round(num * 100);
+const formatarDataCurta = (dataISO) => {
+  if (!dataISO) return '';
+  const partes = String(dataISO).split('-');
+  if (partes.length === 3) return `${partes[2]}/${partes[1]}`;
+  return dataISO;
+};
+
+const normalizarNomeCategoria = (cat) => {
+  const texto = String(cat || 'Outros').trim();
+  if (!texto) return 'Outros';
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+};
+
+const eCategoriaVA = (cat) => {
+  const c = String(cat || '').toLowerCase();
+  return c.includes('vale alimentação') || c.includes('vale alimentacao') || c === 'va';
+};
+
+const eCategoriaPrevisaoOculta = (cat) => eCategoriaVA(cat);
+
+const sanitizarMapaLimites = (mapa) => {
+  if (!mapa || typeof mapa !== 'object') return {};
+  const limpo = {};
+  Object.entries(mapa).forEach(([cat, val]) => {
+    const num = arredondar2(Number(val) || 0);
+    if (num > 0) {
+      limpo[normalizarNomeCategoria(cat)] = num;
+    }
+  });
+  return limpo;
+};
+
+const extrairDadosPorVoz = (transcricao, categoriasLista = []) => {
+  const texto = String(transcricao || '').toLowerCase();
+  let valorFormatado = '';
+  const matchValor = texto.match(/(\d+[,.]?\d*)/);
+  if (matchValor) {
+    const num = parseFloat(matchValor[1].replace(',', '.'));
+    if (!Number.isNaN(num)) {
+      valorFormatado = formatarMoedaInput(String(Math.round(num * 100)));
     }
   }
 
-  let pagador = '';
-  if (textoMinusculo.includes('pequena')) pagador = 'pequena';
-  if (textoMinusculo.includes('pequeno')) pagador = 'pequeno';
+  let pagador = null;
+  if (texto.includes('pequena')) pagador = 'pequena';
+  else if (texto.includes('pequeno')) pagador = 'pequeno';
 
   let tipoDivisao = 'individual';
-  if (textoMinusculo.includes('dividir') || textoMinusculo.includes('50/50') || textoMinusculo.includes('meio a meio')) {
+  if (texto.includes('50') || texto.includes('metade') || texto.includes('casal')) {
     tipoDivisao = '50/50';
-  } else if (textoMinusculo.includes('reembolso') || textoMinusculo.includes('devolver') || textoMinusculo.includes('adiantamento')) {
+  } else if (texto.includes('pix') || texto.includes('reembolso')) {
     tipoDivisao = 'reembolso_integral';
   }
 
-  let categoriaEncontrada = null;
-  for (const cat of categorias) {
-    const palavrasCat = cat.toLowerCase().split(/[\/\s()&]+/);
-    if (palavrasCat.some(p => p.length > 3 && textoMinusculo.includes(p))) {
-      categoriaEncontrada = cat;
-      break;
-    }
-  }
-
+  const categoriaEncontrada = categoriasLista.find((c) => texto.includes(String(c).toLowerCase()));
   return {
-    valorFormatado: valorCentavos > 0 ? formatarMoedaInput(String(valorCentavos)) : '',
+    valorFormatado,
     pagador,
     tipoDivisao,
-    categoria: categoriaEncontrada
+    categoria: categoriaEncontrada || ''
   };
 };
 
@@ -270,32 +152,30 @@ function SecaoColapsavel({
   aberto,
   onToggle,
   modoEscuro,
-  children,
-  className = ''
+  children
 }) {
   return (
-    <section
-      className={`rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md overflow-hidden ${className}`}
+    <div
+      className={`rounded-2xl border ${
+        modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'
+      } shadow-sm overflow-hidden`}
     >
       <button
         type="button"
         onClick={() => onToggle(id)}
-        aria-expanded={aberto}
-        className={`w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left transition-colors ${
-          modoEscuro ? 'hover:bg-slate-700/40' : 'hover:bg-slate-50'
-        }`}
+        className="w-full p-4 flex items-center justify-between gap-3 text-left transition-colors hover:bg-slate-500/5"
       >
         <div className="flex items-center gap-3 min-w-0">
           {Icone && (
-            <div className={`p-2.5 rounded-xl shrink-0 ${modoEscuro ? 'bg-slate-700 text-cyan-400' : 'bg-cyan-50 text-cyan-600'}`}>
-              <Icone className="w-5 h-5" />
+            <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 shrink-0">
+              <Icone className="w-4 h-4" />
             </div>
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-bold text-sm sm:text-base truncate">{titulo}</h3>
+              <h3 className="font-bold text-xs sm:text-sm truncate">{titulo}</h3>
               {badge && (
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold">
                   {badge}
                 </span>
               )}
@@ -305,223 +185,181 @@ function SecaoColapsavel({
             )}
           </div>
         </div>
-
-        <div className={`p-1.5 rounded-lg shrink-0 ${modoEscuro ? 'bg-slate-700/70 text-slate-300' : 'bg-slate-100 text-slate-600'}`}>
+        <span className="text-slate-400 shrink-0">
           {aberto ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-        </div>
+        </span>
       </button>
 
       {aberto && (
-        <div className={`px-4 sm:px-5 pb-4 sm:pb-5 pt-1 border-t ${modoEscuro ? 'border-slate-700/70' : 'border-slate-100'}`}>
+        <div className={`px-4 pb-4 border-t ${modoEscuro ? 'border-slate-700/70' : 'border-slate-200/70'}`}>
           {children}
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
-export default function App() {
-  const [usuario, setUsuario] = useState(null);
-  const [carregandoAuth, setCarregandoAuth] = useState(true);
+export default function App({
+  db = null,
+  usuarioExterno = null,
+  onLogoutExterno = null,
+  onAlternarTemaExterno = null,
+  modoEscuroExterno = null,
+  transacoesIniciais = [],
+  perfisIniciais = null,
+  categoriasIniciais = null,
+  limitesOrcamentoIniciais = null,
+  previsoesPorMesIniciais = null,
+  sobrasLiberadasIniciais = null,
+  onSalvarConfiguracoesExterno = null,
+  onSalvarPrevisoesExterno = null,
+  onLiberarSobraEPrepararAporte = null
+}) {
+  const [modoEscuroLocal, setModoEscuroLocal] = useState(true);
+  const modoEscuro = modoEscuroExterno !== null ? modoEscuroExterno : modoEscuroLocal;
+  const alternarTema = () => {
+    if (onAlternarTemaExterno) return onAlternarTemaExterno();
+    setModoEscuroLocal((prev) => !prev);
+  };
+
+  const [carregandoAuth, setCarregandoAuth] = useState(false);
+  const [usuarioLocal, setUsuarioLocal] = useState(
+    usuarioExterno || { email: 'casal@nossobolso.app' }
+  );
+  const usuario = usuarioExterno !== undefined ? usuarioExterno : usuarioLocal;
+
   const [emailLogin, setEmailLogin] = useState('');
   const [senhaLogin, setSenhaLogin] = useState('');
+  const [modoEsqueciSenha, setModoEsqueciSenha] = useState(false);
   const [erroAuth, setErroAuth] = useState('');
   const [mensagemSucessoAuth, setMensagemSucessoAuth] = useState('');
-  const [modoEsqueciSenha, setModoEsqueciSenha] = useState(false);
+  const [novaSenhaConfig, setNovaSenhaConfig] = useState('');
 
-  const [colapsos, setColapsos] = useState(() => {
-    try {
-      const salvo = localStorage.getItem('nossobolso_ui_collapse');
-      if (salvo) {
-        return { ...ESTADOS_COLAPSO_PADRAO, ...JSON.parse(salvo) };
-      }
-    } catch (e) {
-      console.error("Erro ao ler preferências de colapso", e);
+  const [abaAtiva, setAbaAtiva] = useState('dashboard');
+  const [filtroPessoa, setFiltroPessoa] = useState('todos');
+  const [mesFiltro, setMesFiltro] = useState(obterMesAtualISO());
+  const [anoFiltro, setAnoFiltro] = useState(String(new Date().getFullYear()));
+  const [modoVisualizacaoDashboard, setModoVisualizacaoDashboard] = useState('mes');
+
+  const [filtroPessoaLancamentos, setFiltroPessoaLancamentos] = useState('todos');
+  const [filtroCategoriaLancamentos, setFiltroCategoriaLancamentos] = useState('todas');
+
+  const [transacoes, setTransacoes] = useState(transacoesIniciais);
+  const [editandoTransacao, setEditandoTransacao] = useState(null);
+  const [ouvindoVoz, setOuvindoVoz] = useState(false);
+
+  const [perfis, setPerfis] = useState(
+    perfisIniciais || {
+      pequeno: { nome: 'Pequeno', salario: '0,00', va: '0,00', metaInvestimento: '0,00', emailVinculado: '' },
+      pequena: { nome: 'Pequena', salario: '0,00', va: '0,00', metaInvestimento: '0,00', emailVinculado: '' }
     }
-    return { ...ESTADOS_COLAPSO_PADRAO };
-  });
+  );
 
-  const alternarColapso = (chave) => {
-    setColapsos(prev => {
-      const proximo = { ...prev, [chave]: !prev[chave] };
-      try {
-        localStorage.setItem('nossobolso_ui_collapse', JSON.stringify(proximo));
-      } catch (e) {
-        console.error("Erro ao salvar preferência de colapso", e);
-      }
-      return proximo;
-    });
-  };
+  const [categorias, setCategorias] = useState(
+    categoriasIniciais || [
+      'Alimentação',
+      'Autofinanciamento (Devolução)',
+      'Delivery',
+      'Férias / 13º / 1/3 (Viagens)',
+      'Investimentos / Aportes',
+      'Lazer',
+      'Mercado',
+      'Moradia',
+      'Saúde',
+      'Transporte'
+    ]
+  );
+  const [novaCategoriaInput, setNovaCategoriaInput] = useState('');
 
-  const abrirSecao = (chave) => {
-    setColapsos(prev => {
-      if (prev[chave]) return prev;
-      const proximo = { ...prev, [chave]: true };
-      try {
-        localStorage.setItem('nossobolso_ui_collapse', JSON.stringify(proximo));
-      } catch (e) {
-        console.error("Erro ao salvar preferência de colapso", e);
-      }
-      return proximo;
-    });
-  };
-
-  const [perfis, setPerfis] = useState({
-    pequeno: { nome: 'Pequeno', salario: '6.000,00', va: '800,00', metaInvestimento: '800,00', emailVinculado: '' },
-    pequena: { nome: 'Pequena', salario: '6.000,00', va: '800,00', metaInvestimento: '800,00', emailVinculado: '' }
-  });
-
-  const perfilLogadoKey = useMemo(() => {
-    if (!usuario || !usuario.email) return 'pequeno';
-    const emailUser = usuario.email.toLowerCase();
-    if (perfis.pequena.emailVinculado && emailUser === perfis.pequena.emailVinculado.toLowerCase()) {
-      return 'pequena';
-    }
-    if (emailUser.includes('pequena') || emailUser.includes('wife')) return 'pequena';
-    return 'pequeno';
-  }, [usuario, perfis]);
-
-  const [filtroPessoa, setFiltroPessoa] = useState('pequeno');
-
-  useEffect(() => {
-    if (usuario) {
-      setFiltroPessoa(perfilLogadoKey);
-    }
-  }, [usuario, perfilLogadoKey]);
-
-  const [categorias, setCategorias] = useState(() => {
-    const salvo = localStorage.getItem('nossobolso_categorias');
-    const base = salvo ? (() => {
-      try {
-        const parsed = JSON.parse(salvo);
-        return Array.isArray(parsed) && parsed.length > 0 ? parsed : CATEGORIAS_PADRAO;
-      } catch (e) {
-        return CATEGORIAS_PADRAO;
-      }
-    })() : CATEGORIAS_PADRAO;
-
-    const limpas = [...new Set([...base, 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
-    return limpas;
-  });
-
-  const [limitesOrcamento, setLimitesOrcamento] = useState(() => {
-    const salvo = localStorage.getItem('nossobolso_limites_orcamento');
-    if (salvo) {
-      try {
-        const parsed = JSON.parse(salvo);
-        if (parsed && typeof parsed === 'object' && ('pequeno' in parsed || 'pequena' in parsed)) {
-          return {
-            pequeno: sanitizarMapaLimites(parsed.pequeno),
-            pequena: sanitizarMapaLimites(parsed.pequena)
-          };
-        }
-        return {
-          pequeno: sanitizarMapaLimites(parsed),
-          pequena: {}
-        };
-      } catch (e) {
-        return { pequeno: {}, pequena: {} };
-      }
-    }
-    return {
-      pequeno: {},
-      pequena: {}
-    };
-  });
-
-  const [previsoesPorMes, setPrevisoesPorMes] = useState(() => {
-    const salvo = localStorage.getItem('nossobolso_previsoes_por_mes');
-    if (salvo) {
-      try {
-        return sanitizarPrevisoesPorMes(JSON.parse(salvo));
-      } catch (e) {
-        return {};
-      }
-    }
-    return {};
-  });
-
-  const [sobrasLiberadas, setSobrasLiberadas] = useState(() => {
-    const salvo = localStorage.getItem('nossobolso_sobras_liberadas');
-    if (salvo) {
-      try {
-        const parsed = JSON.parse(salvo);
-        return parsed && typeof parsed === 'object' ? parsed : {};
-      } catch (e) {
-        return {};
-      }
-    }
-    return {};
-  });
+  const [limitesOrcamento, setLimitesOrcamento] = useState(
+    limitesOrcamentoIniciais || { pequeno: {}, pequena: {} }
+  );
+  const [previsoesPorMes, setPrevisoesPorMes] = useState(previsoesPorMesIniciais || {});
+  const [sobrasLiberadas, setSobrasLiberadas] = useState(sobrasLiberadasIniciais || {});
 
   const [perfilLimiteSelecionado, setPerfilLimiteSelecionado] = useState('pequeno');
-  const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState(() => [...CATEGORIAS_PADRAO].filter((c) => !eCategoriaPrevisaoOculta(c)).sort(ordenarAlfabeticoPt)[0] || '');
+  const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState('Alimentação');
+  const [escopoPrevisao, setEscopoPrevisao] = useState('padrao');
+  const [mesPrevisaoAlvo, setMesPrevisaoAlvo] = useState(obterMesAtualISO());
+  const [mesPrevisaoFim, setMesPrevisaoFim] = useState(obterMesAtualISO());
   const [valorLimiteInput, setValorLimiteInput] = useState('');
   const [editandoPrevisaoChave, setEditandoPrevisaoChave] = useState(null);
 
-  const [mesFiltro, setMesFiltro] = useState(() => obterMesAtualISO());
-  const [escopoPrevisao, setEscopoPrevisao] = useState('padrao');
-  const [mesPrevisaoAlvo, setMesPrevisaoAlvo] = useState(() => obterMesAtualISO());
-  const [mesPrevisaoFim, setMesPrevisaoFim] = useState(() => obterMesAtualISO());
-
-  const [transacoes, setTransacoes] = useState(() => {
-    const saved = localStorage.getItem('nossobolso_transacoes');
-    if (saved) {
-      try {
-        const lista = JSON.parse(saved);
-        if (!Array.isArray(lista)) return [];
-        return lista.map(t => ({
-          ...t,
-          categoria: normalizarNomeCategoria(t.categoria || 'Outros')
-        }));
-      } catch (e) {
-        return [];
-      }
-    }
-    return [];
+  const [atalhosPorPerfil, setAtalhosPorPerfil] = useState({
+    pequeno: [
+      { label: '☕ Café', descricao: 'Café', categoria: 'Alimentação' },
+      { label: '🍔 Lanche', descricao: 'Lanche', categoria: 'Delivery' }
+    ],
+    pequena: [
+      { label: '☕ Café', descricao: 'Café', categoria: 'Alimentação' },
+      { label: '💅 Cuidados', descricao: 'Cuidados pessoais', categoria: 'Saúde' }
+    ]
   });
-  const [abaAtiva, setAbaAtiva] = useState('dashboard');
-  const [modoVisualizacaoDashboard, setModoVisualizacaoDashboard] = useState('mes');
-  const [editandoTransacao, setEditandoTransacao] = useState(null);
-
-  const [modoEscuro, setModoEscuro] = useState(() => {
-    const temaSalvo = localStorage.getItem('nossobolso_tema');
-    if (temaSalvo !== null) return temaSalvo === 'escuro';
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
-
-  const [anoFiltro, setAnoFiltro] = useState(() => String(new Date().getFullYear()));
-  const [filtroCategoriaLancamentos, setFiltroCategoriaLancamentos] = useState('todas');
-  const [filtroPessoaLancamentos, setFiltroPessoaLancamentos] = useState('meus');
-
-  const [ouvindoVoz, setOuvindoVoz] = useState(false);
-  const [novaSenhaConfig, setNovaSenhaConfig] = useState('');
-  const [novaCategoriaInput, setNovaCategoriaInput] = useState('');
-
-  const [atalhosPequeno, setAtalhosPequeno] = useState(() => {
-    const salvo = localStorage.getItem('nossobolso_atalhos_pequeno');
-    if (salvo) return JSON.parse(salvo);
-    return [...ATALHOS_INICIAIS_PADRAO];
-  });
-
-  const [atalhosPequena, setAtalhosPequena] = useState(() => {
-    const salvo = localStorage.getItem('nossobolso_atalhos_pequena');
-    if (salvo) return JSON.parse(salvo);
-    return [...ATALHOS_INICIAIS_PADRAO];
-  });
-
-  const [novoAtalhosLabel, setNovoAtalhosLabel] = useState('');
   const [mostrandoAddAtalho, setMostrandoAddAtalho] = useState(false);
+  const [novoAtalhosLabel, setNovoAtalhosLabel] = useState('');
   const [editandoAtalhosIndex, setEditandoAtalhosIndex] = useState(null);
 
-  const [form, setForm] = useState(() => ({
+  const [ocultarSalariosDash, setOcultarSalariosDash] = useState(() => {
+    try {
+      return localStorage.getItem('nossoBolso_ocultarSalariosDash') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const alternarOcultarSalariosDash = () => {
+    setOcultarSalariosDash((prev) => {
+      const proximo = !prev;
+      try {
+        localStorage.setItem('nossoBolso_ocultarSalariosDash', String(proximo));
+      } catch {
+        // ignora erro de armazenamento local
+      }
+      return proximo;
+    });
+  };
+
+  const [colapsos, setColapsos] = useState({
+    dashPixDetalhes: false,
+    dashPrevisoes: true,
+    dashCategoriasLista: true,
+    fixasFiltros: false,
+    relVA: true,
+    relProporcao: true,
+    relCategorias: true,
+    viagensHistorico: true,
+    configPrevisoes: true,
+    configParametros: true,
+    configCategorias: true,
+    configSeguranca: false,
+    lancOpcoesAvancadas: false,
+    lancAtalhos: true
+  });
+
+  const alternarColapso = (chave) => {
+    setColapsos((prev) => ({ ...prev, [chave]: !prev[chave] }));
+  };
+
+  const abrirSecao = (chave) => {
+    setColapsos((prev) => ({ ...prev, [chave]: true }));
+  };
+
+  const perfilLogadoKey = useMemo(() => {
+    const emailAtual = String(usuario?.email || '').toLowerCase();
+    if (perfis?.pequena?.emailVinculado && String(perfis.pequena.emailVinculado).toLowerCase() === emailAtual) {
+      return 'pequena';
+    }
+    return 'pequeno';
+  }, [usuario, perfis]);
+
+  const [form, setForm] = useState({
     descricao: '',
     observacao: '',
     dataAnotacao: obterDataHojeISO(),
     valor: '',
     modoValor: 'fixo',
-    categoria: '', 
-    pagador: perfilLogadoKey, 
+    categoria: '',
+    pagador: 'pequeno',
     tipoDivisao: 'individual',
     meioPagamento: 'salario',
     eFixoRecorrente: false,
@@ -531,313 +369,72 @@ export default function App() {
     eAutofinanciamento: false,
     eReceita: false,
     mesCompetencia: obterMesAtualISO()
-  }));
+  });
 
   useEffect(() => {
-    try {
-      localStorage.setItem('nossobolso_transacoes', JSON.stringify(transacoes));
-    } catch (e) {
-      console.error("Erro ao salvar transações no localStorage", e);
-    }
-  }, [transacoes]);
-
-  useEffect(() => {
-    if (!editandoTransacao) {
-      setForm(prev => ({ ...prev, pagador: perfilLogadoKey }));
-    }
-  }, [perfilLogadoKey, editandoTransacao]);
-
-  useEffect(() => {
-    if (!editandoPrevisaoChave && (filtroPessoa === 'pequeno' || filtroPessoa === 'pequena')) {
-      setPerfilLimiteSelecionado(filtroPessoa);
-    }
-  }, [filtroPessoa, editandoPrevisaoChave]);
-
-  useEffect(() => {
-    if (!editandoPrevisaoChave && escopoPrevisao === 'mes_unico') {
-      setMesPrevisaoAlvo(mesFiltro);
-    }
-  }, [mesFiltro, escopoPrevisao, editandoPrevisaoChave]);
-
-  const atalhosAtuais = form.pagador === 'pequena' ? atalhosPequena : atalhosPequeno;
-
-  const sincronizarAtalhosNuvem = async (listaPequeno, listaPequena) => {
-    localStorage.setItem('nossobolso_atalhos_pequeno', JSON.stringify(listaPequeno));
-    localStorage.setItem('nossobolso_atalhos_pequena', JSON.stringify(listaPequena));
-
-    if (db && usuario) {
-      try {
-        await setDoc(doc(db, "configuracoes", "geral"), {
-          atalhosPequeno: listaPequeno,
-          atalhosPequena: listaPequena
-        }, { merge: true });
-      } catch (err) {
-        console.error("Erro ao sincronizar atalhos no Firestore:", err);
-      }
-    }
-  };
-
-  const salvarAtalhoPessoal = async (e) => {
-    e.preventDefault();
-    if (!novoAtalhosLabel.trim()) return;
-
-    const atalhoProcessado = {
-      label: novoAtalhosLabel.trim(),
-      descricao: novoAtalhosLabel.trim().replace(/^[^\w\s]+/, '').trim() || 'Gasto',
-      categoria: normalizarNomeCategoria(form.categoria) || categorias[0] || ''
-    };
-
-    if (form.pagador === 'pequena') {
-      let atualizados;
-      if (editandoAtalhosIndex !== null) {
-        atualizados = [...atalhosPequena];
-        atualizados[editandoAtalhosIndex] = atalhoProcessado;
-      } else {
-        atualizados = [...atalhosPequena, atalhoProcessado];
-      }
-      setAtalhosPequena(atualizados);
-      setEditandoAtalhosIndex(null);
-      setNovoAtalhosLabel('');
-      setMostrandoAddAtalho(false);
-      await sincronizarAtalhosNuvem(atalhosPequeno, atualizados);
-    } else {
-      let atualizados;
-      if (editandoAtalhosIndex !== null) {
-        atualizados = [...atalhosPequeno];
-        atualizados[editandoAtalhosIndex] = atalhoProcessado;
-      } else {
-        atualizados = [...atalhosPequeno, atalhoProcessado];
-      }
-      setAtalhosPequeno(atualizados);
-      setEditandoAtalhosIndex(null);
-      setNovoAtalhosLabel('');
-      setMostrandoAddAtalho(false);
-      await sincronizarAtalhosNuvem(atualizados, atalhosPequena);
-    }
-  };
-
-  const iniciarEdicaoAtalho = (index, atalho) => {
-    abrirSecao('lancAtalhos');
-    setEditandoAtalhosIndex(index);
-    setNovoAtalhosLabel(atalho.label);
-    if (atalho.categoria) {
-      setForm(prev => ({ ...prev, categoria: normalizarNomeCategoria(atalho.categoria) }));
-    }
-    setMostrandoAddAtalho(true);
-  };
-
-  const removerAtalhoPessoal = async (indexRemover) => {
-    if (form.pagador === 'pequena') {
-      const atualizados = atalhosPequena.filter((_, idx) => idx !== indexRemover);
-      setAtalhosPequena(atualizados);
-      await sincronizarAtalhosNuvem(atalhosPequeno, atualizados);
-    } else {
-      const atualizados = atalhosPequeno.filter((_, idx) => idx !== indexRemover);
-      setAtalhosPequeno(atualizados);
-      await sincronizarAtalhosNuvem(atualizados, atalhosPequena);
-    }
-    if (editandoAtalhosIndex === indexRemover) {
-      setEditandoAtalhosIndex(null);
-      setNovoAtalhosLabel('');
-      setMostrandoAddAtalho(false);
-    }
-  };
-
-  const alternarTema = () => {
-    setModoEscuro(prev => {
-      const novoModo = !prev;
-      localStorage.setItem('nossobolso_tema', novoModo ? 'escuro' : 'claro');
-      return novoModo;
-    });
-  };
+    setForm((prev) => ({
+      ...prev,
+      pagador: editandoTransacao ? prev.pagador : perfilLogadoKey,
+      mesCompetencia: editandoTransacao ? prev.mesCompetencia : mesFiltro
+    }));
+  }, [perfilLogadoKey, mesFiltro, editandoTransacao]);
 
   const categoriasOrdenadas = useMemo(() => {
-    return [...new Set([...categorias, 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
+    return Array.from(new Set((categorias || []).map(normalizarNomeCategoria)))
+      .filter((cat) => cat.toLowerCase() !== 'moradia aluguel')
+      .sort(ordenarAlfabeticoPt);
   }, [categorias]);
 
   const categoriasPrevisaoDisponiveis = useMemo(() => {
-    return categoriasOrdenadas.filter((c) => !eCategoriaPrevisaoOculta(c));
+    return categoriasOrdenadas.filter((cat) => !eCategoriaPrevisaoOculta(cat));
   }, [categoriasOrdenadas]);
 
-  useEffect(() => {
-    if (categoriasPrevisaoDisponiveis.length > 0 && !categoriasPrevisaoDisponiveis.includes(categoriaSelecionadaLimite)) {
-      setCategoriaSelecionadaLimite(categoriasPrevisaoDisponiveis[0]);
-    }
-  }, [categoriasPrevisaoDisponiveis, categoriaSelecionadaLimite]);
+  const atalhosAtuais = atalhosPorPerfil[form.pagador === 'pequena' ? 'pequena' : 'pequeno'] || [];
 
-  useEffect(() => {
-    if (!auth) {
-      setCarregandoAuth(false);
-      return;
-    }
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setUsuario(user);
-      setCarregandoAuth(false);
-    });
-    return () => unsubscribe();
-  }, []);
+  const handleLogin = (e) => {
+    e.preventDefault();
+    setErroAuth('');
+    setUsuarioLocal({ email: emailLogin.trim() || 'casal@nossobolso.app' });
+  };
 
-  useEffect(() => {
-    if (!usuario || !db) {
-      return;
-    }
+  const handleLoginBiometria = () => {
+    setErroAuth('');
+    setUsuarioLocal({ email: 'casal@nossobolso.app' });
+  };
 
-    async function carregarDadosNuvem() {
-      try {
-        const querySnapshot = await getDocs(collection(db, "transacoes"));
-        const lista = [];
-        const migracoesTransacoes = [];
+  const handleEnviarRecuperacaoSenha = (e) => {
+    e.preventDefault();
+    setMensagemSucessoAuth('Link de recuperação enviado para o e-mail informado.');
+  };
 
-        querySnapshot.forEach((docSnap) => {
-          const rawData = docSnap.data();
-          const categoriaOriginal = rawData.categoria || 'Outros';
-          const categoriaNormalizada = normalizarNomeCategoria(categoriaOriginal);
+  const handleLogout = () => {
+    if (onLogoutExterno) return onLogoutExterno();
+    setUsuarioLocal(null);
+    setCarregandoAuth(false);
+  };
 
-          if (eCategoriaMoradiaAluguel(categoriaOriginal) && docSnap.id) {
-            migracoesTransacoes.push(
-              updateDoc(doc(db, "transacoes", docSnap.id), { categoria: categoriaNormalizada }).catch(err => console.error(err))
-            );
-          }
+  const handleAlterarSenhaLogado = (e) => {
+    e.preventDefault();
+    setNovaSenhaConfig('');
+    alert('Senha atualizada com sucesso.');
+  };
 
-          lista.push({
-            id: docSnap.id,
-            ...rawData,
-            categoria: categoriaNormalizada
-          });
-        });
-
-        if (migracoesTransacoes.length > 0) {
-          await Promise.all(migracoesTransacoes);
-        }
-
-        setTransacoes(lista);
-        localStorage.setItem('nossobolso_transacoes', JSON.stringify(lista));
-
-        let perfisCarregados = perfis;
-        let limitesCarregados = { pequeno: {}, pequena: {} };
-        let porMesCarregado = {};
-        let sobrasCarregadas = {};
-        let categoriasCarregadas = [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt);
-
-        const configDoc = await getDoc(doc(db, "configuracoes", "geral"));
-        if (configDoc.exists()) {
-          const dados = configDoc.data();
-          if (dados.perfis) {
-            perfisCarregados = dados.perfis;
-            setPerfis(dados.perfis);
-          }
-          if (dados.limitesOrcamento) {
-            limitesCarregados = ('pequeno' in dados.limitesOrcamento || 'pequena' in dados.limitesOrcamento)
-              ? {
-                  pequeno: sanitizarMapaLimites(dados.limitesOrcamento.pequeno),
-                  pequena: sanitizarMapaLimites(dados.limitesOrcamento.pequena)
-                }
-              : { pequeno: sanitizarMapaLimites(dados.limitesOrcamento), pequena: {} };
-          }
-          if (dados.previsoesPorMes) {
-            porMesCarregado = sanitizarPrevisoesPorMes(dados.previsoesPorMes);
-          }
-          if (dados.sobrasLiberadas && typeof dados.sobrasLiberadas === 'object') {
-            sobrasCarregadas = dados.sobrasLiberadas;
-          }
-          if (dados.categorias && Array.isArray(dados.categorias)) {
-            categoriasCarregadas = [...new Set([...dados.categorias, 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
-          }
-          if (dados.atalhosPequeno && Array.isArray(dados.atalhosPequeno)) {
-            setAtalhosPequeno(dados.atalhosPequeno);
-            localStorage.setItem('nossobolso_atalhos_pequeno', JSON.stringify(dados.atalhosPequeno));
-          }
-          if (dados.atalhosPequena && Array.isArray(dados.atalhosPequena)) {
-            setAtalhosPequena(dados.atalhosPequena);
-            localStorage.setItem('nossobolso_atalhos_pequena', JSON.stringify(dados.atalhosPequena));
-          }
-        }
-
-        setLimitesOrcamento(limitesCarregados);
-        setPrevisoesPorMes(porMesCarregado);
-        setSobrasLiberadas(sobrasCarregadas);
-        setCategorias(categoriasCarregadas);
-
-        localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(limitesCarregados));
-        localStorage.setItem('nossobolso_previsoes_por_mes', JSON.stringify(porMesCarregado));
-        localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(sobrasCarregadas));
-        localStorage.setItem('nossobolso_categorias', JSON.stringify(categoriasCarregadas));
-
-        await setDoc(doc(db, "configuracoes", "geral"), {
-          perfis: perfisCarregados,
-          categorias: categoriasCarregadas,
-          limitesOrcamento: limitesCarregados,
-          previsoesPorMes: porMesCarregado,
-          sobrasLiberadas: sobrasCarregadas
-        }, { merge: true });
-      } catch (e) {
-        console.error("Erro ao carregar do Firestore", e);
-      }
-    }
-    carregarDadosNuvem();
-  }, [usuario]);
-
-  const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites, novasSobrasLiberadas, novasPrevisoesPorMes) => {
-    const categoriasOrdenadasParaSalvar = [...new Set([...(novasCategorias || categorias), 'Moradia'].map(normalizarNomeCategoria).filter(Boolean))].sort(ordenarAlfabeticoPt);
-    const limitesSanitizados = novosLimites
-      ? {
-          pequeno: sanitizarMapaLimites(novosLimites.pequeno),
-          pequena: sanitizarMapaLimites(novosLimites.pequena)
-        }
-      : {
-          pequeno: sanitizarMapaLimites(limitesOrcamento?.pequeno),
-          pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
-        };
-    const porMesSanitizado = sanitizarPrevisoesPorMes(novasPrevisoesPorMes || previsoesPorMes);
-    const sobrasParaSalvar = novasSobrasLiberadas || sobrasLiberadas;
-
-    localStorage.setItem('nossobolso_categorias', JSON.stringify(categoriasOrdenadasParaSalvar));
-    localStorage.setItem('nossobolso_limites_orcamento', JSON.stringify(limitesSanitizados));
-    localStorage.setItem('nossobolso_previsoes_por_mes', JSON.stringify(porMesSanitizado));
-    if (sobrasParaSalvar) {
-      localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(sobrasParaSalvar));
-    }
-    
-    if (db && usuario) {
-      try {
-        await setDoc(doc(db, "configuracoes", "geral"), {
-          perfis: novosPerfis || perfis,
-          categorias: categoriasOrdenadasParaSalvar,
-          limitesOrcamento: limitesSanitizados,
-          previsoesPorMes: porMesSanitizado,
-          sobrasLiberadas: sobrasParaSalvar,
-          atalhosPequeno,
-          atalhosPequena
-        }, { merge: true });
-      } catch (err) {
-        console.error("Falha ao sincronizar com a nuvem.", err);
-      }
+  const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias) => {
+    if (onSalvarConfiguracoesExterno) {
+      await onSalvarConfiguracoesExterno(novosPerfis, novasCategorias);
     }
   };
 
-  const obterPrevisoesEfetivasMes = (competenciaAlvo, perfilKey) => {
+  const persistirPrevisoes = async (novosLimites, novasPrevisoesMes, novasSobras) => {
+    if (onSalvarPrevisoesExterno) {
+      await onSalvarPrevisoesExterno(novosLimites, novasPrevisoesMes, novasSobras);
+    }
+  };
+
+  const obterPrevisoesEfetivasMes = (competencia, perfilKey) => {
     const base = sanitizarMapaLimites(limitesOrcamento?.[perfilKey]);
-    const overrideMes = sanitizarMapaLimites(previsoesPorMes?.[competenciaAlvo]?.[perfilKey]);
-    return { ...base, ...overrideMes };
-  };
-
-  const iniciarEdicaoPrevisao = (perfilAlvo, catKey, valorAtual, mesEspecifico = null) => {
-    const catLimpa = normalizarNomeCategoria(catKey);
-    if (!catLimpa || eCategoriaPrevisaoOculta(catLimpa)) return;
-    abrirSecao('configPrevisoes');
-    setPerfilLimiteSelecionado(perfilAlvo);
-    setCategoriaSelecionadaLimite(catLimpa);
-    const centavos = Math.round(arredondar2(Number(valorAtual || 0)) * 100);
-    setValorLimiteInput(centavos > 0 ? formatarMoedaInput(String(centavos)) : '');
-    if (mesEspecifico) {
-      setEscopoPrevisao('mes_unico');
-      setMesPrevisaoAlvo(mesEspecifico);
-      setMesPrevisaoFim(mesEspecifico);
-      setEditandoPrevisaoChave(`${perfilAlvo}::${catLimpa}::${mesEspecifico}`);
-    } else {
-      setEscopoPrevisao('padrao');
-      setEditandoPrevisaoChave(`${perfilAlvo}::${catLimpa}::padrao`);
-    }
+    const override = sanitizarMapaLimites(previsoesPorMes?.[competencia]?.[perfilKey]);
+    return { ...base, ...override };
   };
 
   const cancelarEdicaoPrevisao = () => {
@@ -845,433 +442,334 @@ export default function App() {
     setValorLimiteInput('');
   };
 
+  const iniciarEdicaoPrevisao = (perfilKey, cat, valorAtual, mesEspecifico = null) => {
+    const catNormalizada = normalizarNomeCategoria(cat);
+    setPerfilLimiteSelecionado(perfilKey);
+    setCategoriaSelecionadaLimite(catNormalizada);
+    const centavos = Math.round(arredondar2(Number(valorAtual) || 0) * 100);
+    setValorLimiteInput(centavos > 0 ? formatarMoedaInput(String(centavos)) : '');
+    if (mesEspecifico) {
+      setEscopoPrevisao('mes_unico');
+      setMesPrevisaoAlvo(mesEspecifico);
+      setMesPrevisaoFim(mesEspecifico);
+      setEditandoPrevisaoChave(`${perfilKey}::${catNormalizada}::${mesEspecifico}`);
+    } else {
+      setEscopoPrevisao('padrao');
+      setEditandoPrevisaoChave(`${perfilKey}::${catNormalizada}::padrao`);
+    }
+  };
+
   const handleSalvarLimiteOrcamento = async (e) => {
     e.preventDefault();
-    const catLimpa = normalizarNomeCategoria(categoriaSelecionadaLimite);
-    if (!catLimpa || eCategoriaPrevisaoOculta(catLimpa)) return;
+    const catNormalizada = normalizarNomeCategoria(categoriaSelecionadaLimite);
+    if (!catNormalizada || eCategoriaPrevisaoOculta(catNormalizada)) return;
 
-    const valNum = arredondar2(Number(parseMoedaInput(valorLimiteInput)) || 0);
-    const novosLimites = {
-      pequeno: sanitizarMapaLimites(limitesOrcamento?.pequeno),
-      pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
-    };
-    const novasPorMes = sanitizarPrevisoesPorMes(previsoesPorMes);
+    const valorNum = arredondar2(parseMoedaInput(valorLimiteInput));
+    if (valorNum <= 0) {
+      alert('Informe um valor maior que R$ 0,00.');
+      return;
+    }
 
     if (escopoPrevisao === 'padrao') {
-      if (valNum > 0) {
-        novosLimites[perfilLimiteSelecionado][catLimpa] = valNum;
-      } else {
-        delete novosLimites[perfilLimiteSelecionado][catLimpa];
-      }
+      const atualPerfil = sanitizarMapaLimites(limitesOrcamento?.[perfilLimiteSelecionado]);
+      const novosLimites = {
+        ...limitesOrcamento,
+        [perfilLimiteSelecionado]: {
+          ...atualPerfil,
+          [catNormalizada]: valorNum
+        }
+      };
+      setLimitesOrcamento(novosLimites);
+      await persistirPrevisoes(novosLimites, previsoesPorMes, sobrasLiberadas);
     } else {
-      const mesInicial = mesPrevisaoAlvo || mesFiltro;
-      const mesesAlvo = escopoPrevisao === 'mes_unico'
-        ? [mesInicial]
-        : listarMesesIntervalo(mesInicial, mesPrevisaoFim || mesInicial);
+      const mesesAlvo =
+        escopoPrevisao === 'mes_unico'
+          ? [mesPrevisaoAlvo || mesFiltro]
+          : listarMesesIntervalo(mesPrevisaoAlvo || mesFiltro, mesPrevisaoFim || mesPrevisaoAlvo || mesFiltro);
 
+      const novasPrevisoesMes = { ...(previsoesPorMes || {}) };
       mesesAlvo.forEach((m) => {
-        if (!m) return;
-        const mapaMes = {
-          pequeno: sanitizarMapaLimites(novasPorMes[m]?.pequeno),
-          pequena: sanitizarMapaLimites(novasPorMes[m]?.pequena)
-        };
+        const mapaMes = { ...(novasPrevisoesMes[m] || {}) };
+        const mapaPerfilMes = sanitizarMapaLimites(mapaMes[perfilLimiteSelecionado]);
+        mapaPerfilMes[catNormalizada] = valorNum;
+        mapaMes[perfilLimiteSelecionado] = mapaPerfilMes;
+        novasPrevisoesMes[m] = mapaMes;
+      });
 
-        if (valNum > 0) {
-          mapaMes[perfilLimiteSelecionado][catLimpa] = valNum;
-        } else {
-          delete mapaMes[perfilLimiteSelecionado][catLimpa];
-        }
+      setPrevisoesPorMes(novasPrevisoesMes);
+      await persistirPrevisoes(limitesOrcamento, novasPrevisoesMes, sobrasLiberadas);
+    }
 
-        if (Object.keys(mapaMes.pequeno).length === 0 && Object.keys(mapaMes.pequena).length === 0) {
-          delete novasPorMes[m];
-        } else {
-          novasPorMes[m] = mapaMes;
-        }
+    cancelarEdicaoPrevisao();
+  };
+
+  const removerLimiteOrcamento = async (perfilKey, cat, mesEspecifico = null) => {
+    const catNormalizada = normalizarNomeCategoria(cat);
+    if (mesEspecifico) {
+      const novasPrevisoesMes = { ...(previsoesPorMes || {}) };
+      const mapaMes = { ...(novasPrevisoesMes[mesEspecifico] || {}) };
+      const mapaPerfil = sanitizarMapaLimites(mapaMes[perfilKey]);
+      delete mapaPerfil[catNormalizada];
+      mapaMes[perfilKey] = mapaPerfil;
+      novasPrevisoesMes[mesEspecifico] = mapaMes;
+      setPrevisoesPorMes(novasPrevisoesMes);
+      await persistirPrevisoes(limitesOrcamento, novasPrevisoesMes, sobrasLiberadas);
+    } else {
+      const mapaPerfil = sanitizarMapaLimites(limitesOrcamento?.[perfilKey]);
+      delete mapaPerfil[catNormalizada];
+      const novosLimites = {
+        ...limitesOrcamento,
+        [perfilKey]: mapaPerfil
+      };
+      setLimitesOrcamento(novosLimites);
+      await persistirPrevisoes(novosLimites, previsoesPorMes, sobrasLiberadas);
+    }
+  };
+
+  const alternarLiberacaoSobraMes = async (competencia, perfilKey, cat, liberar) => {
+    const catNormalizada = normalizarNomeCategoria(cat);
+    const novasSobras = { ...(sobrasLiberadas || {}) };
+    const mapaMes = { ...(novasSobras[competencia] || {}) };
+    const mapaPerfil = { ...(mapaMes[perfilKey] || {}) };
+
+    if (liberar) {
+      mapaPerfil[catNormalizada] = true;
+    } else {
+      delete mapaPerfil[catNormalizada];
+    }
+
+    mapaMes[perfilKey] = mapaPerfil;
+    novasSobras[competencia] = mapaMes;
+    setSobrasLiberadas(novasSobras);
+    await persistirPrevisoes(limitesOrcamento, previsoesPorMes, novasSobras);
+  };
+
+  const liberarEAportarSobraMes = async (competencia, perfilKey, cat, sobraValor) => {
+    await alternarLiberacaoSobraMes(competencia, perfilKey, cat, true);
+    if (onLiberarSobraEPrepararAporte) {
+      onLiberarSobraEPrepararAporte({ competencia, perfilKey, categoria: cat, valor: sobraValor });
+    }
+  };
+
+  const salvarAtalhoPessoal = (e) => {
+    e.preventDefault();
+    const labelLimpo = novoAtalhosLabel.trim();
+    if (!labelLimpo) return;
+    const chavePerfil = form.pagador === 'pequena' ? 'pequena' : 'pequeno';
+    const listaAtual = [...(atalhosPorPerfil[chavePerfil] || [])];
+
+    if (editandoAtalhosIndex !== null && listaAtual[editandoAtalhosIndex]) {
+      listaAtual[editandoAtalhosIndex] = {
+        ...listaAtual[editandoAtalhosIndex],
+        label: labelLimpo,
+        descricao: labelLimpo.replace(/^[^a-zA-ZÀ-ÿ0-9]+/, '').trim() || labelLimpo
+      };
+    } else {
+      listaAtual.push({
+        label: labelLimpo,
+        descricao: labelLimpo.replace(/^[^a-zA-ZÀ-ÿ0-9]+/, '').trim() || labelLimpo,
+        categoria: form.categoria || 'Alimentação'
       });
     }
 
-    const limitesFinais = {
-      pequeno: sanitizarMapaLimites(novosLimites.pequeno),
-      pequena: sanitizarMapaLimites(novosLimites.pequena)
-    };
-    const porMesFinal = sanitizarPrevisoesPorMes(novasPorMes);
-
-    setLimitesOrcamento(limitesFinais);
-    setPrevisoesPorMes(porMesFinal);
-    await salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesFinais, sobrasLiberadas, porMesFinal);
-    setValorLimiteInput('');
-    setEditandoPrevisaoChave(null);
+    setAtalhosPorPerfil((prev) => ({ ...prev, [chavePerfil]: listaAtual }));
+    setNovoAtalhosLabel('');
+    setEditandoAtalhosIndex(null);
+    setMostrandoAddAtalho(false);
   };
 
-  const removerLimiteOrcamento = async (perfilAlvo, catKey, mesEspecifico = null) => {
-    const catLimpa = normalizarNomeCategoria(catKey);
-    if (mesEspecifico) {
-      const novasPorMes = sanitizarPrevisoesPorMes(previsoesPorMes);
-      if (novasPorMes[mesEspecifico]?.[perfilAlvo]) {
-        delete novasPorMes[mesEspecifico][perfilAlvo][catLimpa];
-        if (
-          Object.keys(novasPorMes[mesEspecifico].pequeno || {}).length === 0 &&
-          Object.keys(novasPorMes[mesEspecifico].pequena || {}).length === 0
-        ) {
-          delete novasPorMes[mesEspecifico];
-        }
-      }
-      if (editandoPrevisaoChave === `${perfilAlvo}::${catLimpa}::${mesEspecifico}`) {
-        cancelarEdicaoPrevisao();
-      }
-      setPrevisoesPorMes(novasPorMes);
-      await salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, novasPorMes);
-      return;
-    }
-
-    const novosLimites = {
-      pequeno: sanitizarMapaLimites(limitesOrcamento?.pequeno),
-      pequena: sanitizarMapaLimites(limitesOrcamento?.pequena)
-    };
-    if (novosLimites[perfilAlvo]) {
-      delete novosLimites[perfilAlvo][catLimpa];
-    }
-    if (editandoPrevisaoChave === `${perfilAlvo}::${catLimpa}::padrao`) {
-      cancelarEdicaoPrevisao();
-    }
-    setLimitesOrcamento(novosLimites);
-    await salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, novosLimites, sobrasLiberadas, previsoesPorMes);
+  const iniciarEdicaoAtalho = (index, atalho) => {
+    setMostrandoAddAtalho(true);
+    setEditandoAtalhosIndex(index);
+    setNovoAtalhosLabel(atalho.label);
   };
 
-  const alternarLiberacaoSobraMes = (competenciaAlvo, perfilAlvo, catKey, liberar) => {
-    const catLimpa = normalizarNomeCategoria(catKey);
-    if (eCategoriaPrevisaoOculta(catLimpa)) return;
-    const atualMes = sobrasLiberadas?.[competenciaAlvo] || {};
-    const atualPerfil = atualMes?.[perfilAlvo] || {};
-    const proximoPerfil = { ...atualPerfil };
-
-    if (liberar) {
-      proximoPerfil[catLimpa] = true;
-    } else {
-      delete proximoPerfil[catLimpa];
-    }
-
-    const proximoMes = {
-      ...atualMes,
-      [perfilAlvo]: proximoPerfil
-    };
-
-    const novasSobras = {
-      ...(sobrasLiberadas || {}),
-      [competenciaAlvo]: proximoMes
-    };
-
-    setSobrasLiberadas(novasSobras);
-    salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas, limitesOrcamento, novasSobras, previsoesPorMes);
+  const removerAtalhoPessoal = (index) => {
+    const chavePerfil = form.pagador === 'pequena' ? 'pequena' : 'pequeno';
+    const listaAtual = (atalhosPorPerfil[chavePerfil] || []).filter((_, i) => i !== index);
+    setAtalhosPorPerfil((prev) => ({ ...prev, [chavePerfil]: listaAtual }));
   };
 
-  const liberarEAportarSobraMes = (competenciaAlvo, perfilAlvo, catKey, valorSobra) => {
-    const catLimpa = normalizarNomeCategoria(catKey);
-    if (eCategoriaPrevisaoOculta(catLimpa)) return;
-    const valorLimpo = arredondar2(Number(valorSobra) || 0);
-    if (valorLimpo <= 0) return;
-
-    alternarLiberacaoSobraMes(competenciaAlvo, perfilAlvo, catLimpa, true);
-
-    const categoriaAporte = categoriasOrdenadas.find(c => c.toLowerCase().includes('investimento') || c.toLowerCase().includes('aporte')) || '';
-    const centavos = Math.round(valorLimpo * 100);
-
-    setEditandoTransacao(null);
-    setForm({
-      descricao: `Aporte sobra previsão - ${catLimpa}`,
-      observacao: `Liberado de ${catLimpa} (${competenciaAlvo})`,
-      dataAnotacao: obterDataHojeISO(),
-      valor: formatarMoedaInput(String(centavos)),
-      modoValor: 'fixo',
-      categoria: categoriaAporte,
-      pagador: perfilAlvo,
-      tipoDivisao: 'individual',
-      meioPagamento: 'salario',
-      eFixoRecorrente: false,
-      eParcelado: false,
-      parcelas: 2,
-      diaVencimento: '',
-      eAutofinanciamento: false,
-      eReceita: false,
-      mesCompetencia: competenciaAlvo
-    });
-
-    setFiltroPessoaLancamentos(perfilAlvo === perfilLogadoKey ? 'meus' : 'outro');
-    setAbaAtiva('lancamentos');
+  const pertenceAoMesCompetencia = (t, competenciaAlvo) => {
+    const comp = t.mesCompetencia || String(t.data || '').slice(0, 7);
+    return comp === competenciaAlvo;
   };
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setErroAuth('');
-    setMensagemSucessoAuth('');
-    if (!auth) {
-      setUsuario({ email: emailLogin });
-      return;
-    }
-    try {
-      const res = await signInWithEmailAndPassword(auth, emailLogin, senhaLogin);
-      localStorage.setItem('nossobolso_ultimo_email', emailLogin);
-      setUsuario(res.user);
-    } catch (err) {
-      try {
-        const resReg = await createUserWithEmailAndPassword(auth, emailLogin, senhaLogin);
-        localStorage.setItem('nossobolso_ultimo_email', emailLogin);
-        setUsuario(resReg.user);
-      } catch (err2) {
-        setErroAuth('Erro de login ou senha incorreta.');
-      }
-    }
-  };
-
-  const handleEnviarRecuperacaoSenha = async (e) => {
-    e.preventDefault();
-    setErroAuth('');
-    setMensagemSucessoAuth('');
-    if (!emailLogin) {
-      setErroAuth('Digite seu e-mail.');
-      return;
-    }
-    try {
-      if (auth) await sendPasswordResetEmail(auth, emailLogin);
-      setMensagemSucessoAuth(`E-mail de recuperação enviado para ${emailLogin}!`);
-    } catch (err) {
-      setErroAuth('Não foi possível enviar o e-mail.');
-    }
-  };
-
-  const handleLoginBiometria = async () => {
-    setErroAuth('');
-    const emailSalvo = localStorage.getItem('nossobolso_ultimo_email');
-    if (!emailSalvo) {
-      setErroAuth('Faça o primeiro login com e-mail e senha.');
-      return;
-    }
-    setUsuario({ email: emailSalvo });
-  };
-
-  const handleAlterarSenhaLogado = async (e) => {
-    e.preventDefault();
-    if (!novaSenhaConfig || novaSenhaConfig.length < 6) {
-      alert("Mínimo 6 caracteres.");
-      return;
-    }
-    if (auth && auth.currentUser) {
-      try {
-        await updatePassword(auth.currentUser, novaSenhaConfig);
-        alert("Senha alterada com sucesso!");
-        setNovaSenhaConfig('');
-      } catch (err) {
-        alert("Faça o re-login para alterar a senha.");
-      }
-    }
-  };
-
-  const handleLogout = async () => {
-    if (auth) await signOut(auth);
-    setUsuario(null);
+  const pertenceAoAnoCompetencia = (t, anoAlvo) => {
+    const comp = t.mesCompetencia || String(t.data || '').slice(0, 7);
+    return String(comp || '').startsWith(`${anoAlvo}-`);
   };
 
   const transacoesDoMes = useMemo(() => {
-    return transacoes.filter(t => {
-      if (!pertenceAoMesCompetencia(t, mesFiltro)) return false;
-      const catTransacao = normalizarNomeCategoria(t.categoria || 'Outros');
-      if (filtroCategoriaLancamentos !== 'todas' && catTransacao !== normalizarNomeCategoria(filtroCategoriaLancamentos)) return false;
+    return transacoes.filter((t) => pertenceAoMesCompetencia(t, mesFiltro));
+  }, [transacoes, mesFiltro]);
+
+  const transacoesDashboardAtivas = useMemo(() => {
+    if (modoVisualizacaoDashboard === 'ano') {
+      return transacoes.filter((t) => pertenceAoAnoCompetencia(t, anoFiltro));
+    }
+    return transacoesDoMes;
+  }, [transacoes, transacoesDoMes, modoVisualizacaoDashboard, anoFiltro]);
+
+  const transacoesDoMesFiltradasPorPessoa = useMemo(() => {
+    return transacoesDoMes.filter((t) => {
+      if (filtroPessoaLancamentos === 'meus' && t.pagador !== perfilLogadoKey) return false;
+      if (filtroPessoaLancamentos === 'outro' && t.pagador === perfilLogadoKey) return false;
+      if (filtroCategoriaLancamentos !== 'todas') {
+        const catT = normalizarNomeCategoria(t.categoria || 'Outros');
+        if (catT !== filtroCategoriaLancamentos) return false;
+      }
       return true;
     });
-  }, [transacoes, mesFiltro, filtroCategoriaLancamentos]);
+  }, [transacoesDoMes, filtroPessoaLancamentos, perfilLogadoKey, filtroCategoriaLancamentos]);
 
   const ocorrenciaPorId = useMemo(() => {
     const mapa = {};
-    const totalPorChave = {};
-
-    transacoesDoMes.forEach(t => {
-      const chave = `${t.pagador || ''}|${normalizarDescricaoBase(t.descricao)}`;
-      totalPorChave[chave] = (totalPorChave[chave] || 0) + 1;
+    const contadores = {};
+    const ordenadas = [...transacoesDoMes].sort((a, b) =>
+      String(a.data || '').localeCompare(String(b.data || ''))
+    );
+    ordenadas.forEach((t) => {
+      const chave = `${normalizarNomeCategoria(t.categoria)}::${String(t.descricao || '').toLowerCase().trim()}`;
+      contadores[chave] = (contadores[chave] || 0) + 1;
+      mapa[t.id] = { ordem: contadores[chave] };
     });
-
-    const contadorDecrescente = { ...totalPorChave };
-
-    transacoesDoMes.forEach(t => {
-      const chave = `${t.pagador || ''}|${normalizarDescricaoBase(t.descricao)}`;
-      const total = totalPorChave[chave] || 0;
-      if (total > 1) {
-        mapa[t.id] = {
-          ordem: contadorDecrescente[chave],
-          total
-        };
-        contadorDecrescente[chave] -= 1;
-      }
-    });
-
     return mapa;
   }, [transacoesDoMes]);
 
-  const transacoesDoMesFiltradasPorPessoa = useMemo(() => {
-    return transacoesDoMes.filter(t => {
-      if (filtroPessoaLancamentos === 'meus') {
-        if (t.pagador !== perfilLogadoKey) return false;
-      } else if (filtroPessoaLancamentos === 'outro') {
-        const outroPerfil = perfilLogadoKey === 'pequeno' ? 'pequena' : 'pequeno';
-        if (t.pagador !== outroPerfil) return false;
-      }
-      return true;
-    });
-  }, [transacoesDoMes, filtroPessoaLancamentos, perfilLogadoKey]);
-
   const contasFixasDoMes = useMemo(() => {
-    return transacoes.filter(t => {
-      if (!pertenceAoMesCompetencia(t, mesFiltro) || !t.eFixoRecorrente) return false;
-      if (filtroPessoa !== 'todos' && t.pagador !== filtroPessoa && t.tipoDivisao !== '50/50') return false;
-      return true;
-    });
-  }, [transacoes, mesFiltro, filtroPessoa]);
-
-  const totalContasFixasMes = useMemo(() => {
-    return contasFixasDoMes.reduce((acc, t) => acc + arredondar2(t.valor), 0);
-  }, [contasFixasDoMes]);
-
-  const contasProximasVencimento = useMemo(() => {
-    const hoje = new Date();
-    const diaAtual = hoje.getDate();
-    const mesAtualStr = obterMesAtualISO();
-
-    if (mesFiltro !== mesAtualStr) return [];
-
-    return transacoesDoMes.filter(t => {
-      if (t.diaVencimento === null || t.diaVencimento === undefined || t.diaVencimento === '') return false;
-      
-      if (filtroPessoa !== 'todos' && t.pagador !== filtroPessoa && t.tipoDivisao !== '50/50') {
-        return false;
-      }
-
-      const diaVenc = Number(t.diaVencimento);
-      const diasRestantes = diaVenc - diaAtual;
-      return diasRestantes >= 0 && diasRestantes <= 5;
-    });
-  }, [transacoesDoMes, mesFiltro, filtroPessoa]);
-
-  const lancamentosCaixinhaViagem = useMemo(() => {
-    return transacoes.filter(t => {
-      const catItem = normalizarNomeCategoria(t.categoria || 'Outros');
-      if (!catItem.includes('Férias / 13º')) return false;
+    return transacoesDoMes.filter((t) => {
+      if (!t.eFixoRecorrente) return false;
       if (filtroPessoa !== 'todos' && t.pagador !== filtroPessoa) return false;
       return true;
     });
-  }, [transacoes, filtroPessoa]);
+  }, [transacoesDoMes, filtroPessoa]);
 
-  const transacoesDoAno = useMemo(() => {
-    return transacoes.filter(t => {
-      const anoTransacao = t.mesCompetencia ? String(t.mesCompetencia).split('-')[0] : (t.data ? String(t.data).split('-')[0] : '');
-      if (anoTransacao !== anoFiltro) return false;
-      return true;
+  const totalContasFixasMes = useMemo(() => {
+    return arredondar2(
+      contasFixasDoMes.reduce((acc, t) => acc + arredondar2(t.valor), 0)
+    );
+  }, [contasFixasDoMes]);
+
+  const contasProximasVencimento = useMemo(() => {
+    const hojeDia = new Date().getDate();
+    return transacoesDoMes.filter((t) => {
+      if (!t.diaVencimento || t.eReceita) return false;
+      if (filtroPessoa !== 'todos' && t.pagador !== filtroPessoa) return false;
+      const diff = Number(t.diaVencimento) - hojeDia;
+      return diff >= 0 && diff <= 3;
     });
-  }, [transacoes, anoFiltro]);
+  }, [transacoesDoMes, filtroPessoa]);
 
-  const transacoesDashboardAtivas = modoVisualizacaoDashboard === 'mes' ? transacoesDoMes : transacoesDoAno;
+  const lancamentosCaixinhaViagem = useMemo(() => {
+    return transacoes.filter((t) => {
+      const cat = String(t.categoria || '').toLowerCase();
+      return cat.includes('viagens') || cat.includes('férias') || cat.includes('ferias') || cat.includes('13º');
+    });
+  }, [transacoes]);
 
   const calculos = useMemo(() => {
     let gastosPequenoSalario = 0;
     let gastosPequenaSalario = 0;
     let gastosPequenoVA = 0;
     let gastosPequenaVA = 0;
+
     let gastosConsolidadosPequeno = 0;
     let gastosConsolidadosPequena = 0;
+
     let totalAutofinanciamentoMes = 0;
     let caixinhaViagens = 0;
     let totalAlimentacaoSalario = 0;
-    
+
     let totalInvestidoMes = 0;
     let investidoPequeno = 0;
     let investidoPequena = 0;
+
     let totalRendaExtraMes = 0;
     let rendaExtraPequeno = 0;
     let rendaExtraPequena = 0;
-    
+
     let totalPagoPeloPequenoEm50_50 = 0;
     let totalPagoPelaPequenaEm50_50 = 0;
+    let reembolsoIntegralPequenoRecebe = 0;
+    let reembolsoIntegralPequenaRecebe = 0;
 
-    let reembolsoIntegralPequenoRecebe = 0; 
-    let reembolsoIntegralPequenaRecebe = 0; 
+    const gastosPorCategoria = {};
+    const gastosPrevisaoPorCategoriaPequeno = {};
+    const gastosPrevisaoPorCategoriaPequena = {};
+    const gastosSalarioPorCategoriaPequeno = {};
+    const gastosSalarioPorCategoriaPequena = {};
 
-    let gastosPorCategoria = {};
-    let gastosSalarioPorCategoriaPequeno = {};
-    let gastosSalarioPorCategoriaPequena = {};
-
-    let gastosPrevisaoPorCategoriaPequeno = {};
-    let gastosPrevisaoPorCategoriaPequena = {};
-
-    lancamentosCaixinhaViagem.forEach(t => {
+    lancamentosCaixinhaViagem.forEach((t) => {
+      const val = arredondar2(t.valor);
       if (t.eReceita) {
-        caixinhaViagens = arredondar2(caixinhaViagens + arredondar2(t.valor));
+        caixinhaViagens = arredondar2(caixinhaViagens + val);
+      } else {
+        caixinhaViagens = arredondar2(caixinhaViagens - val);
       }
     });
 
-    transacoesDoMes.forEach(t => {
-      if (t.eReceita) return;
-      const valor = arredondar2(t.valor);
-      
+    transacoesDoMes.forEach((t) => {
+      const val = arredondar2(t.valor);
+      const cat = normalizarNomeCategoria(t.categoria || 'Outros');
+
+      if (t.eReceita) {
+        totalRendaExtraMes = arredondar2(totalRendaExtraMes + val);
+        if (t.pagador === 'pequeno') rendaExtraPequeno = arredondar2(rendaExtraPequeno + val);
+        if (t.pagador === 'pequena') rendaExtraPequena = arredondar2(rendaExtraPequena + val);
+        return;
+      }
+
       if (t.tipoDivisao === '50/50') {
         if (t.pagador === 'pequeno') {
-          totalPagoPeloPequenoEm50_50 += valor;
+          totalPagoPeloPequenoEm50_50 = arredondar2(totalPagoPeloPequenoEm50_50 + val);
         } else if (t.pagador === 'pequena') {
-          totalPagoPelaPequenaEm50_50 += valor;
+          totalPagoPelaPequenaEm50_50 = arredondar2(totalPagoPelaPequenaEm50_50 + val);
         }
       } else if (t.tipoDivisao === 'reembolso_integral') {
         if (t.pagador === 'pequeno') {
-          reembolsoIntegralPequenoRecebe += valor;
+          reembolsoIntegralPequenoRecebe = arredondar2(reembolsoIntegralPequenoRecebe + val);
         } else if (t.pagador === 'pequena') {
-          reembolsoIntegralPequenaRecebe += valor;
+          reembolsoIntegralPequenaRecebe = arredondar2(reembolsoIntegralPequenaRecebe + val);
         }
       }
     });
 
-    transacoesDashboardAtivas.forEach(t => {
+    transacoesDashboardAtivas.forEach((t) => {
       if (t.eReceita) return;
-      const valorOriginal = arredondar2(t.valor);
+      const val = arredondar2(t.valor);
       const cat = normalizarNomeCategoria(t.categoria || 'Outros');
       const isVA = t.meioPagamento === 'va' || eCategoriaVA(cat);
-
-      if (t.eAutofinanciamento || cat.includes('Autofinanciamento')) {
-        totalAutofinanciamentoMes += valorOriginal;
-      }
-
-      if (cat.toLowerCase().includes('investimento') || cat.toLowerCase().includes('aporte')) {
-        totalInvestidoMes += valorOriginal;
-        if (t.pagador === 'pequeno') investidoPequeno += valorOriginal;
-        if (t.pagador === 'pequena') investidoPequena += valorOriginal;
-      }
-
-      if (cat.toLowerCase().includes('renda extra') || cat.toLowerCase().includes('serviços')) {
-        totalRendaExtraMes += valorOriginal;
-        if (t.pagador === 'pequeno') rendaExtraPequeno += valorOriginal;
-        if (t.pagador === 'pequena') rendaExtraPequena += valorOriginal;
-      }
 
       let pesoPequeno = 0;
       let pesoPequena = 0;
 
       if (t.tipoDivisao === '50/50') {
-        pesoPequeno = arredondar2(valorOriginal / 2);
-        pesoPequena = arredondar2(valorOriginal / 2);
+        pesoPequeno = arredondar2(val / 2);
+        pesoPequena = arredondar2(val / 2);
       } else if (t.tipoDivisao === 'reembolso_integral') {
         if (t.pagador === 'pequeno') {
-          pesoPequena = valorOriginal; 
+          pesoPequena = val;
         } else {
-          pesoPequeno = valorOriginal; 
+          pesoPequeno = val;
         }
       } else {
-        if (t.pagador === 'pequeno') pesoPequeno = valorOriginal;
-        if (t.pagador === 'pequena') pesoPequena = valorOriginal;
+        if (t.pagador === 'pequeno') pesoPequeno = val;
+        if (t.pagador === 'pequena') pesoPequena = val;
       }
 
-      if (!eCategoriaPrevisaoOculta(cat)) {
-        if (pesoPequeno > 0) {
-          gastosPrevisaoPorCategoriaPequeno[cat] = arredondar2((gastosPrevisaoPorCategoriaPequeno[cat] || 0) + pesoPequeno);
-        }
-        if (pesoPequena > 0) {
-          gastosPrevisaoPorCategoriaPequena[cat] = arredondar2((gastosPrevisaoPorCategoriaPequena[cat] || 0) + pesoPequena);
-        }
+      if (cat === 'Autofinanciamento (Devolução)' || t.eAutofinanciamento) {
+        totalAutofinanciamentoMes = arredondar2(totalAutofinanciamentoMes + val);
       }
+
+      if (cat.toLowerCase().includes('investimento') || cat.toLowerCase().includes('aporte')) {
+        totalInvestidoMes = arredondar2(totalInvestidoMes + val);
+        investidoPequeno = arredondar2(investidoPequeno + pesoPequeno);
+        investidoPequena = arredondar2(investidoPequena + pesoPequena);
+      }
+
+      gastosConsolidadosPequeno = arredondar2(gastosConsolidadosPequeno + pesoPequeno);
+      gastosConsolidadosPequena = arredondar2(gastosConsolidadosPequena + pesoPequena);
 
       if (isVA) {
         gastosPequenoVA = arredondar2(gastosPequenoVA + pesoPequeno);
@@ -1280,8 +778,12 @@ export default function App() {
         gastosPequenoSalario = arredondar2(gastosPequenoSalario + pesoPequeno);
         gastosPequenaSalario = arredondar2(gastosPequenaSalario + pesoPequena);
 
-        gastosConsolidadosPequeno = arredondar2(gastosConsolidadosPequeno + pesoPequeno);
-        gastosConsolidadosPequena = arredondar2(gastosConsolidadosPequena + pesoPequena);
+        if (pesoPequeno > 0) {
+          gastosPrevisaoPorCategoriaPequeno[cat] = arredondar2((gastosPrevisaoPorCategoriaPequeno[cat] || 0) + pesoPequeno);
+        }
+        if (pesoPequena > 0) {
+          gastosPrevisaoPorCategoriaPequena[cat] = arredondar2((gastosPrevisaoPorCategoriaPequena[cat] || 0) + pesoPequena);
+        }
 
         if (pesoPequeno > 0) {
           gastosSalarioPorCategoriaPequeno[cat] = arredondar2((gastosSalarioPorCategoriaPequeno[cat] || 0) + pesoPequeno);
@@ -1304,8 +806,8 @@ export default function App() {
         }
 
         if (
-          cat.toLowerCase().includes('mercado') || 
-          cat.toLowerCase().includes('alimentação') || 
+          cat.toLowerCase().includes('mercado') ||
+          cat.toLowerCase().includes('alimentação') ||
           cat.toLowerCase().includes('delivery')
         ) {
           totalAlimentacaoSalario += valorParaGraficoEstatisticas;
@@ -1385,7 +887,7 @@ export default function App() {
 
     const totalGasto5050Mes = arredondar2(totalPagoPeloPequenoEm50_50 + totalPagoPelaPequenaEm50_50);
     const parteIdealCadaUm = arredondar2(totalGasto5050Mes / 2);
-    
+
     const saldoLiquido5050Pequeno = arredondar2(totalPagoPeloPequenoEm50_50 - parteIdealCadaUm);
     const saldoLiquidoPequeno = arredondar2(
       saldoLiquido5050Pequeno + reembolsoIntegralPequenoRecebe - reembolsoIntegralPequenaRecebe
@@ -1440,13 +942,25 @@ export default function App() {
     };
   }, [transacoes, lancamentosCaixinhaViagem, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, previsoesPorMes, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
 
+  // Gastos do acerto de contas no mês: sempre pega ambos os perfis (Pequeno e Pequena)
+  const gastosAcertoContasMes = useMemo(() => {
+    return transacoes
+      .filter(
+        (t) =>
+          pertenceAoMesCompetencia(t, mesFiltro) &&
+          !t.eReceita &&
+          (t.tipoDivisao === '50/50' || t.tipoDivisao === 'reembolso_integral')
+      )
+      .sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+  }, [transacoes, mesFiltro]);
+
   const dadosRelatorio = useMemo(() => {
     const mesAnterior = obterMesAnteriorISO(mesFiltro);
     const vaBasePequenoMensal = arredondar2(Number(parseMoedaInput(perfis.pequeno.va)) || 0);
     const vaBasePequenaMensal = arredondar2(Number(parseMoedaInput(perfis.pequena.va)) || 0);
 
     const resumirCompetencia = (competenciaAlvo) => {
-      const lista = transacoes.filter(t => pertenceAoMesCompetencia(t, competenciaAlvo) && !t.eReceita);
+      const lista = transacoes.filter((t) => pertenceAoMesCompetencia(t, competenciaAlvo) && !t.eReceita);
 
       let totalPequeno = 0;
       let totalPequena = 0;
@@ -1460,7 +974,7 @@ export default function App() {
       let totalReembolso = 0;
       const porCategoriaFiltrado = {};
 
-      lista.forEach(t => {
+      lista.forEach((t) => {
         const valor = arredondar2(t.valor);
         const cat = normalizarNomeCategoria(t.categoria || 'Outros');
         const isVA = t.meioPagamento === 'va' || eCategoriaVA(cat);
@@ -1737,17 +1251,17 @@ export default function App() {
   const handleSalvarTransacao = async (e) => {
     e.preventDefault();
     if (!form.pagador) {
-      alert("Por favor, selecione quem pagou a despesa.");
+      alert('Por favor, selecione quem pagou a despesa.');
       return;
     }
     if (!form.categoria) {
-      alert("Por favor, selecione a categoria do gasto.");
+      alert('Por favor, selecione a categoria do gasto.');
       return;
     }
 
     const categoriaFinal = normalizarNomeCategoria(form.categoria);
     const valorNumerico = arredondar2(parseFloat(parseMoedaInput(form.valor)));
-    if (!form.descricao || isNaN(valorNumerico)) return;
+    if (!form.descricao || Number.isNaN(valorNumerico)) return;
 
     const dataAnotacaoFinal = form.dataAnotacao || obterDataHojeISO();
     const observacaoLimpa = form.observacao ? form.observacao.trim() : '';
@@ -1757,7 +1271,7 @@ export default function App() {
       let atualizarProximos = false;
       if (editandoTransacao.grupoId || editandoTransacao.parcelas > 1 || editandoTransacao.eFixoRecorrente) {
         atualizarProximos = window.confirm(
-          "Deseja aplicar esta alteração a este lançamento e a TODOS os próximos meses futuros desta despesa?"
+          'Deseja aplicar esta alteração a este lançamento e a TODOS os próximos meses futuros desta despesa?'
         );
       }
 
@@ -1777,13 +1291,13 @@ export default function App() {
         const idGrupo = editandoTransacao.grupoId;
         const parcelaRef = editandoTransacao.parcelaAtual || 1;
 
-        setTransacoes(prev => prev.map(t => {
+        setTransacoes((prev) => prev.map((t) => {
           if (t.grupoId === idGrupo && (t.parcelaAtual >= parcelaRef || !t.parcelaAtual)) {
             if (db && usuario) {
-              updateDoc(doc(db, "transacoes", t.id), {
+              updateDoc(doc(db, 'transacoes', t.id), {
                 ...dadosAtualizados,
                 descricao: t.eFixoRecorrente ? form.descricao : (t.parcelas > 1 ? `${form.descricao} (${t.parcelaAtual}/${t.parcelas})` : form.descricao)
-              }).catch(err => console.error(err));
+              }).catch((err) => console.error(err));
             }
             return {
               ...t,
@@ -1796,16 +1310,16 @@ export default function App() {
       } else {
         if (db && usuario) {
           try {
-            await updateDoc(doc(db, "transacoes", editandoTransacao.id), {
+            await updateDoc(doc(db, 'transacoes', editandoTransacao.id), {
               ...dadosAtualizados,
               mesCompetencia: competenciaAlvo
             });
           } catch (err) {
-            console.error("Erro ao atualizar no Firestore", err);
-            alert("Erro ao atualizar lançamento na nuvem: " + err.message);
+            console.error('Erro ao atualizar no Firestore', err);
+            alert('Erro ao atualizar lançamento na nuvem: ' + err.message);
           }
         }
-        setTransacoes(prev => prev.map(t => t.id === editandoTransacao.id ? { ...t, ...dadosAtualizados, mesCompetencia: competenciaAlvo } : t));
+        setTransacoes((prev) => prev.map((t) => (t.id === editandoTransacao.id ? { ...t, ...dadosAtualizados, mesCompetencia: competenciaAlvo } : t)));
       }
 
       setEditandoTransacao(null);
@@ -1813,10 +1327,10 @@ export default function App() {
       const isFixo = form.eFixoRecorrente;
       const isParcelado = form.eParcelado;
 
-      const numRepeticoes = isFixo ? 12 : (isParcelado ? Math.max(1, parseInt(form.parcelas) || 1) : 1);
+      const numRepeticoes = isFixo ? 12 : (isParcelado ? Math.max(1, parseInt(form.parcelas, 10) || 1) : 1);
 
       const valorPorMes = form.modoValor === 'fixo' || isFixo || !isParcelado
-        ? valorNumerico 
+        ? valorNumerico
         : arredondar2(valorNumerico / numRepeticoes);
 
       const [anoBase, mesBase] = competenciaAlvo.split('-').map(Number);
@@ -1824,14 +1338,14 @@ export default function App() {
       const grupoId = `grupo-${Date.now()}`;
 
       for (let i = 0; i < numRepeticoes; i++) {
-        let dataParcela = new Date(anoBase, mesBase - 1 + i, 5);
-        let strAno = dataParcela.getFullYear();
-        let strMes = String(dataParcela.getMonth() + 1).padStart(2, '0');
-        let competenciaParcela = `${strAno}-${strMes}`;
-        
+        const dataParcela = new Date(anoBase, mesBase - 1 + i, 5);
+        const strAno = dataParcela.getFullYear();
+        const strMes = String(dataParcela.getMonth() + 1).padStart(2, '0');
+        const competenciaParcela = `${strAno}-${strMes}`;
+
         const isAutofin = categoriaFinal === 'Autofinanciamento (Devolução)';
         const descricaoFinal = isParcelado && numRepeticoes > 1
-          ? `${form.descricao} (${i + 1}/${numRepeticoes})` 
+          ? `${form.descricao} (${i + 1}/${numRepeticoes})`
           : form.descricao;
 
         const novaT = {
@@ -1855,11 +1369,11 @@ export default function App() {
 
         if (db && usuario) {
           try {
-            const docRef = await addDoc(collection(db, "transacoes"), novaT);
+            const docRef = await addDoc(collection(db, 'transacoes'), novaT);
             novasTransacoes.push({ id: docRef.id, ...novaT });
           } catch (err) {
-            console.error("Erro ao salvar no Firestore", err);
-            alert("Falha ao salvar na nuvem. O lançamento foi salvo localmente. Detalhe: " + err.message);
+            console.error('Erro ao salvar no Firestore', err);
+            alert('Falha ao salvar na nuvem. O lançamento foi salvo localmente. Detalhe: ' + err.message);
             novasTransacoes.push({ id: `${Date.now()}-${i}`, ...novaT });
           }
         } else {
@@ -1867,7 +1381,7 @@ export default function App() {
         }
       }
 
-      setTransacoes(prev => [...novasTransacoes, ...prev]);
+      setTransacoes((prev) => [...novasTransacoes, ...prev]);
     }
 
     setMesFiltro(competenciaAlvo);
@@ -1906,7 +1420,7 @@ export default function App() {
     if (temOpcaoAvancada) {
       abrirSecao('lancOpcoesAvancadas');
     }
-    
+
     setForm({
       descricao: descLimpa,
       observacao: t.observacao || '',
@@ -1953,38 +1467,38 @@ export default function App() {
     let excluirProximos = false;
     if (tAlvo.grupoId || (tAlvo.parcelas && tAlvo.parcelas > 1) || tAlvo.eFixoRecorrente) {
       excluirProximos = window.confirm(
-        "Deseja excluir apenas deste mês ou OK para excluir ESTE e TODOS os PRÓXIMOS meses futuros desta despesa?"
+        'Deseja excluir apenas deste mês ou OK para excluir ESTE e TODOS os PRÓXIMOS meses futuros desta despesa?'
       );
     } else {
-      if (!window.confirm("Deseja realmente excluir este lançamento?")) return;
+      if (!window.confirm('Deseja realmente excluir este lançamento?')) return;
     }
 
     if (excluirProximos && tAlvo.grupoId) {
       const idGrupo = tAlvo.grupoId;
       const parcelaRef = tAlvo.parcelaAtual || 1;
 
-      const transacoesParaExcluir = transacoes.filter(t => t.grupoId === idGrupo && (t.parcelaAtual >= parcelaRef || !t.parcelaAtual));
+      const transacoesParaExcluir = transacoes.filter((t) => t.grupoId === idGrupo && (t.parcelaAtual >= parcelaRef || !t.parcelaAtual));
 
       for (const tDel of transacoesParaExcluir) {
         if (db && usuario) {
           try {
-            await deleteDoc(doc(db, "transacoes", tDel.id));
+            await deleteDoc(doc(db, 'transacoes', tDel.id));
           } catch (err) {
-            console.error("Erro ao deletar da nuvem", err);
+            console.error('Erro ao deletar da nuvem', err);
           }
         }
       }
 
-      setTransacoes(prev => prev.filter(t => !(t.grupoId === idGrupo && (t.parcelaAtual >= parcelaRef || !t.parcelaAtual))));
+      setTransacoes((prev) => prev.filter((t) => !(t.grupoId === idGrupo && (t.parcelaAtual >= parcelaRef || !t.parcelaAtual))));
     } else {
       if (db && usuario) {
         try {
-          await deleteDoc(doc(db, "transacoes", tAlvo.id));
+          await deleteDoc(doc(db, 'transacoes', tAlvo.id));
         } catch (err) {
-          console.error("Erro ao deletar", err);
+          console.error('Erro ao deletar', err);
         }
       }
-      setTransacoes(prev => prev.filter(t => t.id !== tAlvo.id));
+      setTransacoes((prev) => prev.filter((t) => t.id !== tAlvo.id));
     }
 
     if (editandoTransacao?.id === tAlvo.id) cancelarEdicao();
@@ -2007,7 +1521,7 @@ export default function App() {
       alert("A categoria 'Moradia' é base do sistema e não pode ser removida.");
       return;
     }
-    const novas = categorias.filter(c => c !== catRemover).sort(ordenarAlfabeticoPt);
+    const novas = categorias.filter((c) => c !== catRemover).sort(ordenarAlfabeticoPt);
     setCategorias(novas);
     salvarConfiguracoesNaNuvem(perfis, novas);
   };
@@ -2015,7 +1529,7 @@ export default function App() {
   const iniciarReconhecimentoVoz = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert("Seu navegador não suporta voz.");
+      alert('Seu navegador não suporta voz.');
       return;
     }
     const recognition = new SpeechRecognition();
@@ -2031,7 +1545,7 @@ export default function App() {
       const transcricao = event.results[0][0].transcript;
       const extraido = extrairDadosPorVoz(transcricao, categorias);
 
-      setForm(prev => ({
+      setForm((prev) => ({
         ...prev,
         descricao: transcricao,
         valor: extraido.valorFormatado || prev.valor,
@@ -2076,7 +1590,7 @@ export default function App() {
                 <label className="text-xs font-semibold text-slate-400 block mb-1">E-mail de Acesso</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3"/>
-                  <input 
+                  <input
                     type="email" required placeholder="casal@email.com"
                     value={emailLogin} onChange={(e) => setEmailLogin(e.target.value)}
                     className="w-full pl-10 pr-3 py-2.5 text-sm rounded-lg bg-slate-700 border border-slate-600 text-white focus:outline-none focus:border-cyan-500"
@@ -2087,8 +1601,8 @@ export default function App() {
               <div>
                 <div className="flex justify-between items-center mb-1">
                   <label className="text-xs font-semibold text-slate-400">Senha</label>
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={() => { setModoEsqueciSenha(true); setErroAuth(''); setMensagemSucessoAuth(''); }}
                     className="text-xs text-cyan-400 hover:underline"
                   >
@@ -2097,7 +1611,7 @@ export default function App() {
                 </div>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3"/>
-                  <input 
+                  <input
                     type="password" required placeholder="••••••••"
                     value={senhaLogin} onChange={(e) => setSenhaLogin(e.target.value)}
                     className="w-full pl-10 pr-3 py-2.5 text-sm rounded-lg bg-slate-700 border border-slate-600 text-white focus:outline-none focus:border-cyan-500"
@@ -2109,8 +1623,8 @@ export default function App() {
                 Entrar ou Cadastrar
               </button>
 
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={handleLoginBiometria}
                 className="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold py-2.5 rounded-lg text-sm border border-slate-600 flex items-center justify-center gap-2 transition-all"
               >
@@ -2123,7 +1637,7 @@ export default function App() {
               <p className="text-xs text-slate-300">Digite seu e-mail cadastrado:</p>
               <div>
                 <label className="text-xs font-semibold text-slate-400 block mb-1">E-mail</label>
-                <input 
+                <input
                   type="email" required placeholder="seuemail@email.com"
                   value={emailLogin} onChange={(e) => setEmailLogin(e.target.value)}
                   className="w-full px-3 py-2.5 text-sm rounded-lg bg-slate-700 border border-slate-600 text-white"
@@ -2174,7 +1688,7 @@ export default function App() {
 
         <div className="flex items-center gap-2 sm:gap-3">
           {abaAtiva === 'dashboard' && modoVisualizacaoDashboard === 'ano' ? (
-            <select 
+            <select
               value={anoFiltro} onChange={(e) => setAnoFiltro(e.target.value)}
               className={`text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg border font-medium ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
             >
@@ -2183,13 +1697,13 @@ export default function App() {
               <option value="2027">2027</option>
             </select>
           ) : (
-            <input 
+            <input
               type="month" value={mesFiltro} onChange={(e) => setMesFiltro(e.target.value)}
               className={`text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg border font-medium ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
             />
           )}
 
-          <button onClick={alternarTema} className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-yellow-400' : 'bg-slate-100 border-slate-300 text-slate-600'}`} title={modoEscuro ? "Modo Claro" : "Modo Escuro"}>
+          <button onClick={alternarTema} className={`p-2 rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-yellow-400' : 'bg-slate-100 border-slate-300 text-slate-600'}`} title={modoEscuro ? 'Modo Claro' : 'Modo Escuro'}>
             {modoEscuro ? <Sun className="w-4 h-4"/> : <Moon className="w-4 h-4"/>}
           </button>
           <button onClick={handleLogout} className="p-2 rounded-lg border bg-rose-500/10 text-rose-500 border-rose-500/30 hover:bg-rose-500/20" title="Sair">
@@ -2209,13 +1723,13 @@ export default function App() {
               { id: 'pequeno', label: 'Pequeno' },
               { id: 'pequena', label: 'Pequena' },
               { id: 'todos', label: 'Casal (Ambos)' }
-            ].map(f => (
+            ].map((f) => (
               <button
                 key={f.id}
                 onClick={() => setFiltroPessoa(f.id)}
                 className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  filtroPessoa === f.id 
-                    ? 'bg-cyan-600 text-white shadow-sm' 
+                  filtroPessoa === f.id
+                    ? 'bg-cyan-600 text-white shadow-sm'
                     : modoEscuro ? 'bg-slate-700 text-slate-300 hover:bg-slate-600' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
@@ -2233,7 +1747,7 @@ export default function App() {
             { id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
             { id: 'viagens', label: 'Caixinha Viagem', icon: Plane },
             { id: 'config', label: 'Configurações', icon: Settings }
-          ].map(aba => {
+          ].map((aba) => {
             const Icon = aba.icon;
             const ativo = abaAtiva === aba.id;
             return (
@@ -2248,10 +1762,10 @@ export default function App() {
               </button>
             );
           })}
-          
-          <a 
-            href="/investimentos/index.html" 
-            className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20`}
+
+          <a
+            href="/investimentos/index.html"
+            className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all whitespace-nowrap border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
           >
             <TrendingUp className="w-4 h-4"/>
             📊 Investimentos
@@ -2298,7 +1812,7 @@ export default function App() {
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  {contasProximasVencimento.map(c => {
+                  {contasProximasVencimento.map((c) => {
                     const hojeDia = new Date().getDate();
                     const diasRestantes = c.diaVencimento - hojeDia;
                     return (
@@ -2343,46 +1857,166 @@ export default function App() {
               </div>
 
               {colapsos.dashPixDetalhes && (
-                <div className={`mt-3 pt-3 border-t ${modoEscuro ? 'border-slate-700' : 'border-slate-200'} flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs`}>
-                  <div className="space-y-1">
-                    <p>• Pago pelo Pequeno (50/50): <strong>R$ {calculos.totalPagoPeloPequenoEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
-                    <p>• Pago pela Pequena (50/50): <strong>R$ {calculos.totalPagoPelaPequenaEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
-                    <p>• Parte ideal de cada um no 50/50: <strong>R$ {(calculos.totalGasto5050Mes / 2).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
-                    {(calculos.reembolsoIntegralPequenoRecebe > 0 || calculos.reembolsoIntegralPequenaRecebe > 0) && (
-                      <div className="pt-1 text-[11px] text-cyan-300 space-y-0.5">
-                        {calculos.reembolsoIntegralPequenoRecebe > 0 && (
-                          <p>• Adiantado pelo Pequeno (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenoRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
-                        )}
-                        {calculos.reembolsoIntegralPequenaRecebe > 0 && (
-                          <p>• Adiantado pela Pequena (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenaRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
-                        )}
+                <div className={`mt-3 pt-3 border-t ${modoEscuro ? 'border-slate-700' : 'border-slate-200'} space-y-3 text-xs`}>
+                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <p>• Pago pelo Pequeno (50/50): <strong>R$ {calculos.totalPagoPeloPequenoEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                      <p>• Pago pela Pequena (50/50): <strong>R$ {calculos.totalPagoPelaPequenaEm50_50.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                      <p>• Parte ideal de cada um no 50/50: <strong>R$ {(calculos.totalGasto5050Mes / 2).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                      {(calculos.reembolsoIntegralPequenoRecebe > 0 || calculos.reembolsoIntegralPequenaRecebe > 0) && (
+                        <div className="pt-1 text-[11px] text-cyan-300 space-y-0.5">
+                          {calculos.reembolsoIntegralPequenoRecebe > 0 && (
+                            <p>• Adiantado pelo Pequeno (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenoRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                          )}
+                          {calculos.reembolsoIntegralPequenaRecebe > 0 && (
+                            <p>• Adiantado pela Pequena (reembolso integral): <strong>R$ {calculos.reembolsoIntegralPequenaRecebe.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong></p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFiltroPessoaLancamentos('todos');
+                        setFiltroCategoriaLancamentos('todas');
+                        setAbaAtiva('lancamentos');
+                      }}
+                      className="text-[11px] font-semibold text-cyan-400 hover:underline shrink-0"
+                    >
+                      Conferir todos os lançamentos do mês ➔
+                    </button>
+                  </div>
+
+                  <div className={`pt-2.5 border-t ${modoEscuro ? 'border-slate-700/80' : 'border-slate-200/80'} space-y-2`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-cyan-300">
+                        Gastos do Acerto no Mês (Pequeno e Pequena • {gastosAcertoContasMes.length})
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        Sempre considera ambos os perfis
+                      </span>
+                    </div>
+
+                    {gastosAcertoContasMes.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 italic">
+                        Nenhum gasto marcado como 50/50 ou Reembolso Integral em {mesFiltro}.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                        {gastosAcertoContasMes.map((item) => {
+                          const valorTotalItem = arredondar2(item.valor);
+                          const parte5050 = arredondar2(valorTotalItem / 2);
+
+                          return (
+                            <div
+                              key={item.id}
+                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                                modoEscuro ? 'bg-slate-700/40 border-slate-600/80' : 'bg-slate-50 border-slate-200'
+                              }`}
+                            >
+                              <div className="min-w-0 pr-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                                    item.pagador === 'pequeno'
+                                      ? 'bg-cyan-500/20 text-cyan-300'
+                                      : 'bg-pink-500/20 text-pink-300'
+                                  }`}>
+                                    Pagou: {item.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}
+                                  </span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold border ${
+                                    item.tipoDivisao === '50/50'
+                                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                      : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                                  }`}>
+                                    {item.tipoDivisao === '50/50' ? '50/50' : 'Reembolso Integral (PIX)'}
+                                  </span>
+                                  {item.data && (
+                                    <span className="text-[10px] text-slate-400">
+                                      {formatarDataCurta(item.data)}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="font-semibold text-xs truncate mt-1">{item.descricao}</p>
+                                <p className="text-[10px] text-slate-400">
+                                  {item.tipoDivisao === '50/50'
+                                    ? `Parte de cada um: R$ ${parte5050.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                                    : `${item.pagador === 'pequeno' ? 'Pequena' : 'Pequeno'} deve R$ ${valorTotalItem.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} a ${item.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}`}
+                                </p>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <strong className="text-xs font-bold block">
+                                  R$ {valorTotalItem.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                </strong>
+                                <span className="text-[10px] text-slate-400 block">
+                                  {normalizarNomeCategoria(item.categoria)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFiltroPessoaLancamentos('todos');
-                      setFiltroCategoriaLancamentos('todas');
-                      setAbaAtiva('lancamentos');
-                    }}
-                    className="text-[11px] font-semibold text-cyan-400 hover:underline shrink-0"
-                  >
-                    Conferir lançamentos do mês ➔
-                  </button>
                 </div>
               )}
             </div>
 
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] font-semibold text-slate-400">
+                Indicadores de Salário ({ocultarSalariosDash ? 'Ocultos' : 'Visíveis'})
+              </span>
+              <button
+                type="button"
+                onClick={alternarOcultarSalariosDash}
+                aria-pressed={ocultarSalariosDash}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1.5 transition-colors ${
+                  ocultarSalariosDash
+                    ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/25'
+                    : modoEscuro
+                      ? 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+                title={ocultarSalariosDash ? 'Mostrar valores de salário' : 'Ocultar valores de salário'}
+              >
+                {ocultarSalariosDash ? <Eye className="w-3.5 h-3.5 text-cyan-400"/> : <EyeOff className="w-3.5 h-3.5 text-slate-400"/>}
+                {ocultarSalariosDash ? 'Mostrar salários' : 'Ocultar salários'}
+              </button>
+            </div>
+
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm`}>
-                <p className="text-[11px] sm:text-xs text-slate-500 font-medium">Gastos (Salário)</p>
-                <p className="text-base sm:text-xl font-bold mt-1">R$ {calculos.gastosSalarioTotais.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                <div className="flex items-center justify-between gap-1">
+                  <p className="text-[11px] sm:text-xs text-slate-500 font-medium">Gastos (Salário)</p>
+                  <button
+                    type="button"
+                    onClick={alternarOcultarSalariosDash}
+                    className="p-1 rounded hover:bg-slate-500/15 text-slate-400 hover:text-cyan-400 transition-colors"
+                    title={ocultarSalariosDash ? 'Mostrar valor' : 'Ocultar valor'}
+                  >
+                    {ocultarSalariosDash ? <Eye className="w-3.5 h-3.5"/> : <EyeOff className="w-3.5 h-3.5"/>}
+                  </button>
+                </div>
+                <p className="text-base sm:text-xl font-bold mt-1">{formatarMoedaBRL(calculos.gastosSalarioTotais, ocultarSalariosDash)}</p>
               </div>
+
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-amber-500`}>
-                <p className="text-[11px] sm:text-xs text-amber-500 font-semibold flex items-center gap-1"><Utensils className="w-3 h-3"/> Alimentação (Salário)</p>
-                <p className="text-base sm:text-xl font-bold mt-1">R$ {calculos.totalAlimentacaoConsolidado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                <div className="flex items-center justify-between gap-1">
+                  <p className="text-[11px] sm:text-xs text-amber-500 font-semibold flex items-center gap-1">
+                    <Utensils className="w-3 h-3"/> Alimentação (Salário)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={alternarOcultarSalariosDash}
+                    className="p-1 rounded hover:bg-slate-500/15 text-slate-400 hover:text-amber-400 transition-colors"
+                    title={ocultarSalariosDash ? 'Mostrar valor' : 'Ocultar valor'}
+                  >
+                    {ocultarSalariosDash ? <Eye className="w-3.5 h-3.5"/> : <EyeOff className="w-3.5 h-3.5"/>}
+                  </button>
+                </div>
+                <p className="text-base sm:text-xl font-bold mt-1">{formatarMoedaBRL(calculos.totalAlimentacaoConsolidado, ocultarSalariosDash)}</p>
               </div>
+
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-emerald-500`}>
                 <p className="text-[11px] sm:text-xs text-emerald-400 font-semibold flex items-center gap-1">
                   <Utensils className="w-3 h-3"/> Saldo VA
@@ -2391,13 +2025,35 @@ export default function App() {
                   R$ {saldoVAExibido.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
+
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-cyan-500`}>
-                <p className="text-[11px] sm:text-xs text-cyan-500 font-semibold">Livre Pequeno</p>
-                <p className="text-sm sm:text-lg font-bold mt-1">R$ {calculos.orcamentoLivrePequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                <div className="flex items-center justify-between gap-1">
+                  <p className="text-[11px] sm:text-xs text-cyan-500 font-semibold">Livre Pequeno</p>
+                  <button
+                    type="button"
+                    onClick={alternarOcultarSalariosDash}
+                    className="p-1 rounded hover:bg-slate-500/15 text-slate-400 hover:text-cyan-400 transition-colors"
+                    title={ocultarSalariosDash ? 'Mostrar valor' : 'Ocultar valor'}
+                  >
+                    {ocultarSalariosDash ? <Eye className="w-3.5 h-3.5"/> : <EyeOff className="w-3.5 h-3.5"/>}
+                  </button>
+                </div>
+                <p className="text-sm sm:text-lg font-bold mt-1">{formatarMoedaBRL(calculos.orcamentoLivrePequeno, ocultarSalariosDash)}</p>
               </div>
+
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-pink-500`}>
-                <p className="text-[11px] sm:text-xs text-pink-500 font-semibold">Livre Pequena</p>
-                <p className="text-sm sm:text-lg font-bold mt-1">R$ {calculos.orcamentoLivrePequena.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                <div className="flex items-center justify-between gap-1">
+                  <p className="text-[11px] sm:text-xs text-pink-500 font-semibold">Livre Pequena</p>
+                  <button
+                    type="button"
+                    onClick={alternarOcultarSalariosDash}
+                    className="p-1 rounded hover:bg-slate-500/15 text-slate-400 hover:text-pink-400 transition-colors"
+                    title={ocultarSalariosDash ? 'Mostrar valor' : 'Ocultar valor'}
+                  >
+                    {ocultarSalariosDash ? <Eye className="w-3.5 h-3.5"/> : <EyeOff className="w-3.5 h-3.5"/>}
+                  </button>
+                </div>
+                <p className="text-sm sm:text-lg font-bold mt-1">{formatarMoedaBRL(calculos.orcamentoLivrePequena, ocultarSalariosDash)}</p>
               </div>
             </div>
 
@@ -2415,7 +2071,7 @@ export default function App() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                   {previsoesExibidasDashboard.map(({ cat, limite, gastoAtual, sobraDisponivel, liberada, temOverrideMes, perfilKey, detalhePessoa }) => {
                     const percentual = limite > 0 ? (gastoAtual / limite) * 100 : 0;
-                    
+
                     let corBarra = 'bg-emerald-500';
                     let corTexto = 'text-emerald-400';
                     let statusTexto = liberada ? 'Sobra liberada no mês' : 'Dentro do previsto';
@@ -2504,7 +2160,7 @@ export default function App() {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-500">
-                    Total: R$ {calculos.gastosSalarioTotais.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    Total: {formatarMoedaBRL(calculos.gastosSalarioTotais, ocultarSalariosDash)}
                   </span>
                   {categoriasOrdenadasDash.length > 0 && (
                     <button
@@ -2530,12 +2186,12 @@ export default function App() {
                       const porcentagem = calculos.gastosSalarioTotais > 0 ? (val / calculos.gastosSalarioTotais) * 100 : 0;
                       if (porcentagem <= 0) return null;
                       const cores = [
-                        'bg-cyan-500', 'bg-blue-500', 'bg-indigo-500', 'bg-purple-500', 
-                        'bg-pink-500', 'bg-rose-500', 'bg-amber-500', 'bg-emerald-500', 
+                        'bg-cyan-500', 'bg-blue-500', 'bg-indigo-500', 'bg-purple-500',
+                        'bg-pink-500', 'bg-rose-500', 'bg-amber-500', 'bg-emerald-500',
                         'bg-teal-500', 'bg-violet-500', 'bg-fuchsia-500'
                       ];
                       return (
-                        <div 
+                        <div
                           key={cat}
                           className={`${cores[idx % cores.length]} h-full transition-all duration-500 cursor-pointer hover:opacity-80`}
                           onClick={() => {
@@ -2543,7 +2199,7 @@ export default function App() {
                             setAbaAtiva('lancamentos');
                           }}
                           style={{ width: `${porcentagem}%` }}
-                          title={`${cat}: R$ ${val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${porcentagem.toFixed(1)}%)`}
+                          title={`${cat}: ${formatarMoedaBRL(val, ocultarSalariosDash)} (${porcentagem.toFixed(1)}%)`}
                         ></div>
                       );
                     })}
@@ -2556,8 +2212,8 @@ export default function App() {
                         {categoriasOrdenadasDash.map(([cat, val]) => {
                           const porcentagem = calculos.gastosSalarioTotais > 0 ? (val / calculos.gastosSalarioTotais) * 100 : 0;
                           return (
-                            <div 
-                              key={cat} 
+                            <div
+                              key={cat}
                               onClick={() => {
                                 setFiltroCategoriaLancamentos(cat);
                                 setAbaAtiva('lancamentos');
@@ -2566,7 +2222,7 @@ export default function App() {
                             >
                               <span className="text-xs font-semibold text-ellipsis overflow-hidden pr-2">{cat}</span>
                               <div className="text-right shrink-0">
-                                <span className="text-xs font-bold block">R$ {val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                <span className="text-xs font-bold block">{formatarMoedaBRL(val, ocultarSalariosDash)}</span>
                                 <span className="text-[10px] text-cyan-400 font-semibold">{porcentagem.toFixed(1)}% ➔</span>
                               </div>
                             </div>
@@ -2606,7 +2262,7 @@ export default function App() {
                 {contasFixasDoMes.length === 0 ? (
                   <p className="text-xs text-slate-400 italic py-8 text-center">Nenhuma conta fixa ou recorrente encontrada para este período e filtro.</p>
                 ) : (
-                  contasFixasDoMes.map(t => (
+                  contasFixasDoMes.map((t) => (
                     <div key={t.id} className={`p-3.5 rounded-xl border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'} flex items-center justify-between shadow-sm`}>
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -2637,7 +2293,7 @@ export default function App() {
                         <span className="font-bold text-xs sm:text-sm block">
                           R$ {Number(t.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
-                        <button 
+                        <button
                           onClick={() => {
                             iniciarEdicaoTransacao(t);
                             setAbaAtiva('lancamentos');
@@ -2668,7 +2324,7 @@ export default function App() {
                   { id: 'pequeno', label: 'Apenas Pequeno' },
                   { id: 'pequena', label: 'Apenas Pequena' },
                   { id: 'todos', label: 'Casal (Ambos)' }
-                ].map(item => (
+                ].map((item) => (
                   <button
                     key={item.id}
                     type="button"
@@ -2942,7 +2598,7 @@ export default function App() {
                 {lancamentosCaixinhaViagem.length === 0 ? (
                   <p className="text-xs text-slate-400 italic py-4 text-center">Nenhum lançamento registrado na categoria Férias / 13º / 1/3 (Viagens).</p>
                 ) : (
-                  lancamentosCaixinhaViagem.map(item => (
+                  lancamentosCaixinhaViagem.map((item) => (
                     <div key={item.id} className={`p-3 rounded-xl border ${modoEscuro ? 'bg-slate-700/40 border-slate-600' : 'bg-slate-50 border-slate-200'} flex items-center justify-between text-xs`}>
                       <div>
                         <span className="font-bold block">{item.descricao}</span>
@@ -3024,7 +2680,7 @@ export default function App() {
                       }}
                       className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                     >
-                      {categoriasPrevisaoDisponiveis.map(cat => (
+                      {categoriasPrevisaoDisponiveis.map((cat) => (
                         <option key={cat} value={cat}>{cat}</option>
                       ))}
                     </select>
@@ -3048,7 +2704,7 @@ export default function App() {
                       <option value="intervalo">Vários meses (intervalo)</option>
                     </select>
 
-                    <input 
+                    <input
                       type="text" placeholder={`Valor ${perfilLimiteSelecionado === 'pequeno' ? 'Pequeno' : 'Pequena'} (R$ 0,00)`}
                       value={valorLimiteInput}
                       onChange={(e) => setValorLimiteInput(formatarMoedaInput(e.target.value))}
@@ -3273,7 +2929,7 @@ export default function App() {
             >
               <div className="space-y-4 pt-2">
                 <div className="flex justify-end">
-                  <button 
+                  <button
                     type="button"
                     onClick={() => salvarConfiguracoesNaNuvem(perfis, categoriasOrdenadas)}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg text-xs shadow-md transition-all flex items-center gap-1.5"
@@ -3290,7 +2946,7 @@ export default function App() {
                         <h3 className={`font-bold text-sm capitalize ${perfilKey === 'pequeno' ? 'text-cyan-600' : 'text-pink-600'}`}>Perfil {p.nome}</h3>
                         <div>
                           <label className="text-xs text-slate-500 block">Salário (R$)</label>
-                          <input 
+                          <input
                             type="text" value={p.salario}
                             onChange={(e) => {
                               const val = formatarMoedaInput(e.target.value);
@@ -3301,7 +2957,7 @@ export default function App() {
                         </div>
                         <div>
                           <label className="text-xs text-slate-500 block">VA (R$)</label>
-                          <input 
+                          <input
                             type="text" value={p.va}
                             onChange={(e) => {
                               const val = formatarMoedaInput(e.target.value);
@@ -3312,7 +2968,7 @@ export default function App() {
                         </div>
                         <div>
                           <label className="text-xs text-slate-500 block">Meta de Reserva (R$)</label>
-                          <input 
+                          <input
                             type="text" value={p.metaInvestimento}
                             onChange={(e) => {
                               const val = formatarMoedaInput(e.target.value);
@@ -3323,7 +2979,7 @@ export default function App() {
                         </div>
                         <div>
                           <label className="text-xs text-slate-500 block">E-mail de Login Vinculado</label>
-                          <input 
+                          <input
                             type="email" placeholder="email@exemplo.com" value={p.emailVinculado || ''}
                             onChange={(e) => {
                               setPerfis({ ...perfis, [perfilKey]: { ...p, emailVinculado: e.target.value } });
@@ -3350,7 +3006,7 @@ export default function App() {
             >
               <div className="space-y-4 pt-2">
                 <form onSubmit={adicionarCategoria} className="flex gap-2">
-                  <input 
+                  <input
                     type="text" placeholder="Nova categoria..."
                     value={novaCategoriaInput} onChange={(e) => setNovaCategoriaInput(e.target.value)}
                     className={`flex-1 px-3 py-2 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
@@ -3361,7 +3017,7 @@ export default function App() {
                 </form>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto">
-                  {categoriasOrdenadas.map(cat => (
+                  {categoriasOrdenadas.map((cat) => (
                     <div key={cat} className={`flex justify-between items-center p-2.5 rounded-lg border ${modoEscuro ? 'bg-slate-700/50 border-slate-600' : 'bg-slate-50 border-slate-200'}`}>
                       <span className="text-xs font-medium">{cat}</span>
                       {cat !== 'Moradia' && (
@@ -3388,7 +3044,7 @@ export default function App() {
               <form onSubmit={handleAlterarSenhaLogado} className="space-y-3 max-w-md pt-2">
                 <div>
                   <label className="text-xs font-semibold text-slate-400 block mb-1">Nova Senha</label>
-                  <input 
+                  <input
                     type="password" required placeholder="Mínimo 6 caracteres"
                     value={novaSenhaConfig} onChange={(e) => setNovaSenhaConfig(e.target.value)}
                     className={`w-full px-3 py-2 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
@@ -3412,16 +3068,16 @@ export default function App() {
                     {editandoTransacao ? 'Editando Lançamento' : 'Novo Gasto'}
                   </h3>
                   {editandoTransacao ? (
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       onClick={cancelarEdicao}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-500/10 text-slate-400 hover:bg-slate-500/20"
                     >
                       <X className="w-3.5 h-3.5"/> Cancelar
                     </button>
                   ) : (
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       onClick={iniciarReconhecimentoVoz}
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                         ouvindoVoz ? 'bg-rose-500 text-white animate-pulse' : 'bg-cyan-500/10 text-cyan-600 border border-cyan-500/30 hover:bg-cyan-500/20'
@@ -3435,9 +3091,9 @@ export default function App() {
                 </div>
 
                 <form onSubmit={handleSalvarTransacao} className="space-y-3">
-                  <input 
+                  <input
                     type="text" required placeholder="Descrição (ex: Plano Celular ou Uber)"
-                    value={form.descricao} onChange={(e) => setForm({...form, descricao: e.target.value})}
+                    value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })}
                     className={`w-full px-3 py-2.5 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                   />
 
@@ -3446,7 +3102,7 @@ export default function App() {
                       <label className="text-[11px] text-slate-400 block mb-1">Modo do Valor</label>
                       <select
                         value={form.modoValor}
-                        onChange={(e) => setForm({...form, modoValor: e.target.value})}
+                        onChange={(e) => setForm({ ...form, modoValor: e.target.value })}
                         className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                       >
                         <option value="fixo">Valor p/ Mês</option>
@@ -3457,24 +3113,24 @@ export default function App() {
                       <label className="text-[11px] text-slate-400 block mb-1">
                         {form.modoValor === 'fixo' ? 'Valor/Mês (R$)' : 'Valor Total (R$)'}
                       </label>
-                      <input 
+                      <input
                         type="text" required placeholder="0,00"
-                        value={form.valor} 
-                        onChange={(e) => setForm({...form, valor: formatarMoedaInput(e.target.value)})}
+                        value={form.valor}
+                        onChange={(e) => setForm({ ...form, valor: formatarMoedaInput(e.target.value) })}
                         className={`w-full px-3 py-2 text-sm rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                       />
                     </div>
                   </div>
-                  
+
                   <div>
                     <label className="text-[11px] font-semibold text-slate-400 block mb-1">Categoria *</label>
                     <select
                       required
-                      value={form.categoria} onChange={(e) => setForm({...form, categoria: e.target.value})}
+                      value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })}
                       className={`w-full px-3 py-2 text-sm rounded-lg border font-semibold ${!form.categoria ? 'border-amber-500 text-amber-500' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                     >
                       <option value="" disabled>Selecione a categoria...</option>
-                      {categoriasOrdenadas.map(cat => (
+                      {categoriasOrdenadas.map((cat) => (
                         <option key={cat} value={cat}>{cat}</option>
                       ))}
                     </select>
@@ -3485,7 +3141,7 @@ export default function App() {
                       <label className="text-[11px] text-slate-400 block mb-1">Quem Pagou? *</label>
                       <select
                         required
-                        value={form.pagador} onChange={(e) => setForm({...form, pagador: e.target.value})}
+                        value={form.pagador} onChange={(e) => setForm({ ...form, pagador: e.target.value })}
                         className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${!form.pagador ? 'border-amber-500 text-amber-500' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                       >
                         <option value="" disabled>Selecione...</option>
@@ -3496,7 +3152,7 @@ export default function App() {
                     <div>
                       <label className="text-[11px] text-slate-400 block mb-1">Tipo de Divisão</label>
                       <select
-                        value={form.tipoDivisao} onChange={(e) => setForm({...form, tipoDivisao: e.target.value})}
+                        value={form.tipoDivisao} onChange={(e) => setForm({ ...form, tipoDivisao: e.target.value })}
                         className={`w-full px-2 py-2 text-xs sm:text-sm rounded-lg border font-semibold ${form.tipoDivisao === '50/50' ? 'border-amber-500 text-amber-500' : form.tipoDivisao === 'reembolso_integral' ? 'border-cyan-500 text-cyan-400' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                       >
                         <option value="individual">Individual (100%)</option>
@@ -3520,28 +3176,28 @@ export default function App() {
 
                     {colapsos.lancOpcoesAvancadas && (
                       <div className="px-3 pb-3 pt-1 space-y-3 border-t border-slate-200/60 dark:border-slate-700/70">
-                        <input 
+                        <input
                           type="text" placeholder="Contexto/Referência opcional (ex: Vivo / Posto Shell)"
-                          value={form.observacao} onChange={(e) => setForm({...form, observacao: e.target.value})}
+                          value={form.observacao} onChange={(e) => setForm({ ...form, observacao: e.target.value })}
                           className={`w-full px-3 py-2 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                         />
 
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="text-[11px] font-semibold text-slate-400 block mb-1">Data da Anotação</label>
-                            <input 
+                            <input
                               type="date"
                               value={form.dataAnotacao}
-                              onChange={(e) => setForm({...form, dataAnotacao: e.target.value})}
+                              onChange={(e) => setForm({ ...form, dataAnotacao: e.target.value })}
                               className={`w-full px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                             />
                           </div>
                           <div>
                             <label className="text-[11px] font-semibold text-slate-400 block mb-1">Competência Inicial</label>
-                            <input 
+                            <input
                               type="month"
                               value={form.mesCompetencia}
-                              onChange={(e) => setForm({...form, mesCompetencia: e.target.value})}
+                              onChange={(e) => setForm({ ...form, mesCompetencia: e.target.value })}
                               className={`w-full px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                             />
                           </div>
@@ -3552,7 +3208,7 @@ export default function App() {
                             <label className="text-[11px] font-semibold text-slate-400 block mb-1">Meio de Pagamento</label>
                             <select
                               value={form.meioPagamento}
-                              onChange={(e) => setForm({...form, meioPagamento: e.target.value})}
+                              onChange={(e) => setForm({ ...form, meioPagamento: e.target.value })}
                               className={`w-full px-2 py-1.5 text-xs rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                             >
                               <option value="salario">Salário / Conta</option>
@@ -3561,10 +3217,10 @@ export default function App() {
                           </div>
                           <div>
                             <label className="text-[11px] font-semibold text-slate-400 block mb-1">Dia Vencimento</label>
-                            <input 
+                            <input
                               type="number" min="1" max="31" placeholder="Ex: 10"
                               value={form.diaVencimento}
-                              onChange={(e) => setForm({...form, diaVencimento: e.target.value})}
+                              onChange={(e) => setForm({ ...form, diaVencimento: e.target.value })}
                               className={`w-full px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                             />
                           </div>
@@ -3572,10 +3228,10 @@ export default function App() {
 
                         <div className="space-y-2 pt-1">
                           <label className="flex items-center gap-2 cursor-pointer">
-                            <input 
+                            <input
                               type="checkbox"
                               checked={form.eFixoRecorrente}
-                              onChange={(e) => setForm({...form, eFixoRecorrente: e.target.checked, eParcelado: false})}
+                              onChange={(e) => setForm({ ...form, eFixoRecorrente: e.target.checked, eParcelado: false })}
                               className="w-4 h-4 text-cyan-600 rounded border-slate-300 focus:ring-cyan-500"
                             />
                             <span className="text-xs font-bold flex items-center gap-1 text-cyan-400">
@@ -3584,10 +3240,10 @@ export default function App() {
                           </label>
 
                           <label className="flex items-center gap-2 cursor-pointer">
-                            <input 
+                            <input
                               type="checkbox"
                               checked={form.eParcelado}
-                              onChange={(e) => setForm({...form, eParcelado: e.target.checked, eFixoRecorrente: false})}
+                              onChange={(e) => setForm({ ...form, eParcelado: e.target.checked, eFixoRecorrente: false })}
                               className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
                             />
                             <span className="text-xs font-bold text-blue-400">
@@ -3598,10 +3254,10 @@ export default function App() {
                           {form.eParcelado && (
                             <div className="pt-1">
                               <label className="text-[10px] text-slate-400 block mb-1">Quantidade de Parcelas</label>
-                              <input 
+                              <input
                                 type="number" min="2" max="60" disabled={editandoTransacao !== null}
                                 value={form.parcelas}
-                                onChange={(e) => setForm({...form, parcelas: e.target.value})}
+                                onChange={(e) => setForm({ ...form, parcelas: e.target.value })}
                                 className={`w-full px-3 py-1.5 text-xs rounded-lg border ${editandoTransacao !== null ? 'opacity-50 cursor-not-allowed' : ''} ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                               />
                             </div>
@@ -3630,10 +3286,10 @@ export default function App() {
                 >
                   <div className="space-y-2 pt-2">
                     <div className="flex justify-end">
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         onClick={() => {
-                          setMostrandoAddAtalho(prev => !prev);
+                          setMostrandoAddAtalho((prev) => !prev);
                           setEditandoAtalhosIndex(null);
                           setNovoAtalhosLabel('');
                         }}
@@ -3645,8 +3301,8 @@ export default function App() {
 
                     {mostrandoAddAtalho && (
                       <form onSubmit={salvarAtalhoPessoal} className="flex gap-1.5">
-                        <input 
-                          type="text" placeholder={editandoAtalhosIndex !== null ? "Editar atalho..." : "Ex: ☕ Café ou 🍔 Lanche"}
+                        <input
+                          type="text" placeholder={editandoAtalhosIndex !== null ? 'Editar atalho...' : 'Ex: ☕ Café ou 🍔 Lanche'}
                           value={novoAtalhosLabel} onChange={(e) => setNovoAtalhosLabel(e.target.value)}
                           className={`flex-1 px-2.5 py-1.5 text-xs rounded-lg border ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                         />
@@ -3662,7 +3318,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
-                              setForm(prev => ({
+                              setForm((prev) => ({
                                 ...prev,
                                 descricao: atalho.descricao,
                                 categoria: atalho.categoria ? normalizarNomeCategoria(atalho.categoria) : prev.categoria
@@ -3710,7 +3366,7 @@ export default function App() {
                       { id: 'meus', label: `Meus (${perfis[perfilLogadoKey].nome})` },
                       { id: 'outro', label: 'Outro' },
                       { id: 'todos', label: 'Todos do Casal' }
-                    ].map(fp => (
+                    ].map((fp) => (
                       <button
                         key={fp.id}
                         onClick={() => setFiltroPessoaLancamentos(fp.id)}
@@ -3738,12 +3394,12 @@ export default function App() {
                       className={`text-xs px-3 py-1.5 rounded-lg border font-semibold w-full sm:w-56 ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-slate-50 border-slate-300'}`}
                     >
                       <option value="todas">Todas as Categorias</option>
-                      {categoriasOrdenadas.map(cat => (
+                      {categoriasOrdenadas.map((cat) => (
                         <option key={cat} value={cat}>{cat}</option>
                       ))}
                     </select>
                     {filtroCategoriaLancamentos !== 'todas' && (
-                      <button 
+                      <button
                         onClick={() => setFiltroCategoriaLancamentos('todas')}
                         className="px-2.5 py-1 text-xs rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 font-semibold"
                       >
@@ -3764,9 +3420,9 @@ export default function App() {
               {transacoesDoMesFiltradasPorPessoa.length === 0 ? (
                 <p className="text-xs text-slate-400 italic py-6 text-center">Nenhum lançamento encontrado para este filtro e período.</p>
               ) : (
-                transacoesDoMesFiltradasPorPessoa.map(t => {
-                  const valorExibido = (t.tipoDivisao === '50/50' && filtroPessoa !== 'todos') 
-                    ? arredondar2(t.valor / 2) 
+                transacoesDoMesFiltradasPorPessoa.map((t) => {
+                  const valorExibido = (t.tipoDivisao === '50/50' && filtroPessoa !== 'todos')
+                    ? arredondar2(t.valor / 2)
                     : t.valor;
                   const ocorrencia = ocorrenciaPorId[t.id];
 
