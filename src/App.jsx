@@ -54,9 +54,20 @@ const ATALHOS_INICIAIS_PADRAO = [
 
 const CATEGORIAS_PREVISAO_OCULTAS = ['moradia condomino', 'moradia condômino'];
 
+const eCategoriaVA = (cat = '') => {
+  const normalizada = String(cat).trim().toLowerCase();
+  return (
+    normalizada === 'va' ||
+    normalizada.includes('(va)') ||
+    normalizada.includes(' vale alimentação') ||
+    normalizada.startsWith('vale alimentação') ||
+    normalizada.includes('vale alimentacao')
+  );
+};
+
 const eCategoriaPrevisaoOculta = (cat = '') => {
   const normalizada = String(cat).trim().toLowerCase();
-  return CATEGORIAS_PREVISAO_OCULTAS.some((ocultada) => normalizada.includes(ocultada));
+  return CATEGORIAS_PREVISAO_OCULTAS.some((ocultada) => normalizada.includes(ocultada)) || eCategoriaVA(normalizada);
 };
 
 const ordenarAlfabeticoPt = (a, b) => String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' });
@@ -210,15 +221,13 @@ export default function App() {
       try {
         const listaSalva = JSON.parse(salvo);
         if (Array.isArray(listaSalva) && listaSalva.length > 0) {
-          return [...new Set(listaSalva)]
-            .filter((c) => !eCategoriaPrevisaoOculta(c))
-            .sort(ordenarAlfabeticoPt);
+          return [...new Set(listaSalva)].sort(ordenarAlfabeticoPt);
         }
       } catch (e) {
         console.error(e);
       }
     }
-    return [...CATEGORIAS_PADRAO].filter((c) => !eCategoriaPrevisaoOculta(c)).sort(ordenarAlfabeticoPt);
+    return [...CATEGORIAS_PADRAO].sort(ordenarAlfabeticoPt);
   });
 
   const [limitesOrcamento, setLimitesOrcamento] = useState(() => {
@@ -260,7 +269,7 @@ export default function App() {
   });
 
   const [perfilLimiteSelecionado, setPerfilLimiteSelecionado] = useState('pequeno');
-  const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState(() => [...CATEGORIAS_PADRAO].filter((c) => !eCategoriaPrevisaoOculta(c)).sort(ordenarAlfabeticoPt)[0]);
+  const [categoriaSelecionadaLimite, setCategoriaSelecionadaLimite] = useState(() => [...CATEGORIAS_PADRAO].filter((c) => !eCategoriaPrevisaoOculta(c)).sort(ordenarAlfabeticoPt)[0] || '');
   const [valorLimiteInput, setValorLimiteInput] = useState('');
   const [editandoPrevisaoChave, setEditandoPrevisaoChave] = useState(null);
 
@@ -441,16 +450,18 @@ export default function App() {
   };
 
   const categoriasOrdenadas = useMemo(() => {
-    return [...new Set(categorias)]
-      .filter((c) => !eCategoriaPrevisaoOculta(c))
-      .sort(ordenarAlfabeticoPt);
+    return [...new Set(categorias)].sort(ordenarAlfabeticoPt);
   }, [categorias]);
 
+  const categoriasPrevisaoDisponiveis = useMemo(() => {
+    return categoriasOrdenadas.filter((c) => !eCategoriaPrevisaoOculta(c));
+  }, [categoriasOrdenadas]);
+
   useEffect(() => {
-    if (categoriasOrdenadas.length > 0 && !categoriasOrdenadas.includes(categoriaSelecionadaLimite)) {
-      setCategoriaSelecionadaLimite(categoriasOrdenadas[0]);
+    if (categoriasPrevisaoDisponiveis.length > 0 && !categoriasPrevisaoDisponiveis.includes(categoriaSelecionadaLimite)) {
+      setCategoriaSelecionadaLimite(categoriasPrevisaoDisponiveis[0]);
     }
-  }, [categoriasOrdenadas, categoriaSelecionadaLimite]);
+  }, [categoriasPrevisaoDisponiveis, categoriaSelecionadaLimite]);
 
   useEffect(() => {
     if (!auth) {
@@ -497,9 +508,7 @@ export default function App() {
             localStorage.setItem('nossobolso_sobras_liberadas', JSON.stringify(dados.sobrasLiberadas));
           }
           if (dados.categorias && Array.isArray(dados.categorias)) {
-            const catNuvem = [...new Set(dados.categorias)]
-              .filter((c) => !eCategoriaPrevisaoOculta(c))
-              .sort(ordenarAlfabeticoPt);
+            const catNuvem = [...new Set(dados.categorias)].sort(ordenarAlfabeticoPt);
             setCategorias(catNuvem);
             localStorage.setItem('nossobolso_categorias', JSON.stringify(catNuvem));
           }
@@ -520,9 +529,7 @@ export default function App() {
   }, [usuario]);
 
   const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias, novosLimites, novasSobrasLiberadas) => {
-    const categoriasOrdenadasParaSalvar = [...new Set(novasCategorias)]
-      .filter((c) => !eCategoriaPrevisaoOculta(c))
-      .sort(ordenarAlfabeticoPt);
+    const categoriasOrdenadasParaSalvar = [...new Set(novasCategorias)].sort(ordenarAlfabeticoPt);
     const limitesSanitizados = novosLimites
       ? {
           pequeno: sanitizarMapaLimites(novosLimites.pequeno),
@@ -610,6 +617,7 @@ export default function App() {
   };
 
   const alternarLiberacaoSobraMes = (competenciaAlvo, perfilAlvo, catKey, liberar) => {
+    if (eCategoriaPrevisaoOculta(catKey)) return;
     const atualMes = sobrasLiberadas?.[competenciaAlvo] || {};
     const atualPerfil = atualMes?.[perfilAlvo] || {};
     const proximoPerfil = { ...atualPerfil };
@@ -635,6 +643,7 @@ export default function App() {
   };
 
   const liberarEAportarSobraMes = (competenciaAlvo, perfilAlvo, catKey, valorSobra) => {
+    if (eCategoriaPrevisaoOculta(catKey)) return;
     const valorLimpo = arredondar2(Number(valorSobra) || 0);
     if (valorLimpo <= 0) return;
 
@@ -925,11 +934,13 @@ export default function App() {
         if (t.pagador === 'pequena') pesoPequena = valorOriginal;
       }
 
-      if (pesoPequeno > 0) {
-        gastosPrevisaoPorCategoriaPequeno[cat] = arredondar2((gastosPrevisaoPorCategoriaPequeno[cat] || 0) + pesoPequeno);
-      }
-      if (pesoPequena > 0) {
-        gastosPrevisaoPorCategoriaPequena[cat] = arredondar2((gastosPrevisaoPorCategoriaPequena[cat] || 0) + pesoPequena);
+      if (!eCategoriaPrevisaoOculta(cat)) {
+        if (pesoPequeno > 0) {
+          gastosPrevisaoPorCategoriaPequeno[cat] = arredondar2((gastosPrevisaoPorCategoriaPequeno[cat] || 0) + pesoPequeno);
+        }
+        if (pesoPequena > 0) {
+          gastosPrevisaoPorCategoriaPequena[cat] = arredondar2((gastosPrevisaoPorCategoriaPequena[cat] || 0) + pesoPequena);
+        }
       }
 
       if (isVA) {
@@ -974,10 +985,18 @@ export default function App() {
 
     const salarioPequeno = Number(parseMoedaInput(perfis.pequeno.salario)) || 0;
     const salarioPequena = Number(parseMoedaInput(perfis.pequena.salario)) || 0;
+    const vaBasePequeno = Number(parseMoedaInput(perfis.pequeno.va)) || 0;
+    const vaBasePequena = Number(parseMoedaInput(perfis.pequena.va)) || 0;
     const metaPequeno = Number(parseMoedaInput(perfis.pequeno.metaInvestimento)) || 0;
     const metaPequena = Number(parseMoedaInput(perfis.pequena.metaInvestimento)) || 0;
 
     const fatorMultiplicador = modoVisualizacaoDashboard === 'ano' ? 12 : 1;
+
+    const vaDisponivelPequeno = arredondar2((vaBasePequeno * fatorMultiplicador) - gastosPequenoVA);
+    const vaDisponivelPequena = arredondar2((vaBasePequena * fatorMultiplicador) - gastosPequenaVA);
+    const vaBaseCasal = arredondar2((vaBasePequeno + vaBasePequena) * fatorMultiplicador);
+    const vaGastoCasal = arredondar2(gastosPequenoVA + gastosPequenaVA);
+    const vaDisponivelCasal = arredondar2(vaBaseCasal - vaGastoCasal);
 
     const previsoesPequeno = sanitizarMapaLimites(limitesOrcamento?.pequeno);
     const previsoesPequena = sanitizarMapaLimites(limitesOrcamento?.pequena);
@@ -986,7 +1005,9 @@ export default function App() {
 
     const calcularDescontoComPrevisoes = (totalSalarioGasto, gastosPorCatPrevisao, previsoesPessoa, liberadasPessoa) => {
       let reservaRestantePrevisoes = 0;
-      const categoriasPrevistas = Object.keys(previsoesPessoa || {}).sort(ordenarAlfabeticoPt);
+      const categoriasPrevistas = Object.keys(previsoesPessoa || {})
+        .filter((cat) => !eCategoriaPrevisaoOculta(cat))
+        .sort(ordenarAlfabeticoPt);
 
       categoriasPrevistas.forEach((cat) => {
         const previsaoMensalCat = arredondar2(Number(previsoesPessoa[cat]) || 0);
@@ -1045,6 +1066,13 @@ export default function App() {
       gastosPequenaSalario: arredondar2(gastosPequenaSalario),
       gastosPequenoVA: arredondar2(gastosPequenoVA),
       gastosPequenaVA: arredondar2(gastosPequenaVA),
+      vaBasePequeno: arredondar2(vaBasePequeno * fatorMultiplicador),
+      vaBasePequena: arredondar2(vaBasePequena * fatorMultiplicador),
+      vaDisponivelPequeno,
+      vaDisponivelPequena,
+      vaBaseCasal,
+      vaGastoCasal,
+      vaDisponivelCasal,
       gastosConsolidadosPequeno: arredondar2(gastosConsolidadosPequeno),
       gastosConsolidadosPequena: arredondar2(gastosConsolidadosPequena),
       totalCasalConsolidado,
@@ -1079,6 +1107,8 @@ export default function App() {
 
   const dadosRelatorio = useMemo(() => {
     const mesAnterior = obterMesAnteriorISO(mesFiltro);
+    const vaBasePequenoMensal = arredondar2(Number(parseMoedaInput(perfis.pequeno.va)) || 0);
+    const vaBasePequenaMensal = arredondar2(Number(parseMoedaInput(perfis.pequena.va)) || 0);
 
     const resumirCompetencia = (competenciaAlvo) => {
       const lista = transacoes.filter(t => {
@@ -1090,6 +1120,8 @@ export default function App() {
       let totalPequena = 0;
       let totalSalario = 0;
       let totalVA = 0;
+      let vaGastoPequeno = 0;
+      let vaGastoPequena = 0;
       let totalAportes = 0;
       let total5050 = 0;
       let totalIndividual = 0;
@@ -1103,12 +1135,6 @@ export default function App() {
 
         if (isAporte) {
           totalAportes = arredondar2(totalAportes + valor);
-        }
-
-        if (t.meioPagamento === 'va') {
-          totalVA = arredondar2(totalVA + valor);
-        } else {
-          totalSalario = arredondar2(totalSalario + valor);
         }
 
         let pesoPequeno = 0;
@@ -1129,6 +1155,14 @@ export default function App() {
           totalIndividual = arredondar2(totalIndividual + valor);
           if (t.pagador === 'pequeno') pesoPequeno = valor;
           if (t.pagador === 'pequena') pesoPequena = valor;
+        }
+
+        if (t.meioPagamento === 'va') {
+          totalVA = arredondar2(totalVA + valor);
+          vaGastoPequeno = arredondar2(vaGastoPequeno + pesoPequeno);
+          vaGastoPequena = arredondar2(vaGastoPequena + pesoPequena);
+        } else {
+          totalSalario = arredondar2(totalSalario + valor);
         }
 
         totalPequeno = arredondar2(totalPequeno + pesoPequeno);
@@ -1159,6 +1193,10 @@ export default function App() {
         totalEscopo,
         totalSalario,
         totalVA,
+        vaGastoPequeno,
+        vaGastoPequena,
+        vaSaldoPequeno: arredondar2(vaBasePequenoMensal - vaGastoPequeno),
+        vaSaldoPequena: arredondar2(vaBasePequenaMensal - vaGastoPequena),
         totalAportes,
         total5050,
         totalIndividual,
@@ -1199,13 +1237,21 @@ export default function App() {
       variacaoPercentual,
       totalSalarioPeriodo: atual.totalSalario,
       totalVAPeriodo: atual.totalVA,
+      vaBasePequenoMensal,
+      vaBasePequenaMensal,
+      vaGastoPequeno: atual.vaGastoPequeno,
+      vaGastoPequena: atual.vaGastoPequena,
+      vaSaldoPequeno: atual.vaSaldoPequeno,
+      vaSaldoPequena: atual.vaSaldoPequena,
+      vaBaseCasalMensal: arredondar2(vaBasePequenoMensal + vaBasePequenaMensal),
+      vaSaldoCasal: arredondar2(atual.vaSaldoPequeno + atual.vaSaldoPequena),
       totalAportesPeriodo: atual.totalAportes,
       total5050Periodo: atual.total5050,
       totalIndividualPeriodo: atual.totalIndividual,
       totalReembolsoPeriodo: atual.totalReembolso,
       rankingCategorias
     };
-  }, [transacoes, mesFiltro, filtroPessoa]);
+  }, [transacoes, mesFiltro, filtroPessoa, perfis]);
 
   const previsoesExibidasDashboard = useMemo(() => {
     const prevPequeno = sanitizarMapaLimites(limitesOrcamento?.pequeno);
@@ -1222,8 +1268,8 @@ export default function App() {
           const limiteMensal = arredondar2(Number(val));
           const limite = arredondar2(limiteMensal * fator);
           const gastoAtual = arredondar2(calculos.gastosPrevisaoPorCategoriaPequeno[cat] || 0);
-          const liberada = Boolean(libPequeno[cat]);
           const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoAtual));
+          const liberada = Boolean(libPequeno[cat]);
 
           return {
             cat,
@@ -1246,8 +1292,8 @@ export default function App() {
           const limiteMensal = arredondar2(Number(val));
           const limite = arredondar2(limiteMensal * fator);
           const gastoAtual = arredondar2(calculos.gastosPrevisaoPorCategoriaPequena[cat] || 0);
-          const liberada = Boolean(libPequena[cat]);
           const sobraDisponivel = arredondar2(Math.max(0, limiteMensal - gastoAtual));
+          const liberada = Boolean(libPequena[cat]);
 
           return {
             cat,
@@ -1555,10 +1601,6 @@ export default function App() {
     e.preventDefault();
     if (!novaCategoriaInput.trim()) return;
     const nomeFormatado = novaCategoriaInput.trim();
-    if (eCategoriaPrevisaoOculta(nomeFormatado)) {
-      setNovaCategoriaInput('');
-      return;
-    }
     if (!categorias.includes(nomeFormatado)) {
       const novas = [...categorias, nomeFormatado].sort(ordenarAlfabeticoPt);
       setCategorias(novas);
@@ -1706,6 +1748,24 @@ export default function App() {
   const gradienteRoscaCasal = dadosRelatorio.totalCasal > 0
     ? `conic-gradient(#06b6d4 0% ${dadosRelatorio.percPequeno.toFixed(1)}%, #ec4899 ${dadosRelatorio.percPequeno.toFixed(1)}% 100%)`
     : 'conic-gradient(#475569 0% 100%)';
+
+  const saldoVAExibido = filtroPessoa === 'pequeno'
+    ? calculos.vaDisponivelPequeno
+    : filtroPessoa === 'pequena'
+      ? calculos.vaDisponivelPequena
+      : calculos.vaDisponivelCasal;
+
+  const gastoVAExibido = filtroPessoa === 'pequeno'
+    ? calculos.gastosPequenoVA
+    : filtroPessoa === 'pequena'
+      ? calculos.gastosPequenaVA
+      : calculos.vaGastoCasal;
+
+  const baseVAExibido = filtroPessoa === 'pequeno'
+    ? calculos.vaBasePequeno
+    : filtroPessoa === 'pequena'
+      ? calculos.vaBasePequena
+      : calculos.vaBaseCasal;
 
   return (
     <div className={`min-h-screen ${modoEscuro ? 'bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-800'} transition-colors duration-200 font-sans pb-12`}>
@@ -1948,7 +2008,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm`}>
                 <p className="text-[11px] sm:text-xs text-slate-500 font-medium">Gastos (Salário)</p>
                 <p className="text-base sm:text-xl font-bold mt-1">R$ {calculos.gastosSalarioTotais.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
@@ -1957,6 +2017,17 @@ export default function App() {
                 <p className="text-[11px] sm:text-xs text-amber-500 font-semibold flex items-center gap-1"><Utensils className="w-3 h-3"/> Alimentação (Salário)</p>
                 <p className="text-base sm:text-xl font-bold mt-1">R$ {calculos.totalAlimentacaoConsolidado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               </div>
+              <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-emerald-500`}>
+                <p className="text-[11px] sm:text-xs text-emerald-400 font-semibold">
+                  Saldo VA {filtroPessoa === 'pequeno' ? '(Pequeno)' : filtroPessoa === 'pequena' ? '(Pequena)' : '(Casal)'}
+                </p>
+                <p className={`text-sm sm:text-lg font-bold mt-1 ${saldoVAExibido < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  R$ {saldoVAExibido.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+                <span className="text-[10px] text-slate-400 block mt-0.5">
+                  Usado R$ {gastoVAExibido.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} de R$ {baseVAExibido.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-cyan-500`}>
                 <p className="text-[11px] sm:text-xs text-cyan-500 font-semibold">Livre Pequeno</p>
                 <p className="text-sm sm:text-lg font-bold mt-1">R$ {calculos.orcamentoLivrePequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
@@ -1964,6 +2035,46 @@ export default function App() {
               <div className={`p-3.5 sm:p-4 rounded-xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm border-l-4 border-l-pink-500`}>
                 <p className="text-[11px] sm:text-xs text-pink-500 font-semibold">Livre Pequena</p>
                 <p className="text-sm sm:text-lg font-bold mt-1">R$ {calculos.orcamentoLivrePequena.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              </div>
+            </div>
+
+            <div className={`p-4 sm:p-5 rounded-2xl border ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-md space-y-3`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Utensils className="w-4 h-4 text-emerald-400"/>
+                  <h3 className="font-bold text-xs sm:text-sm">
+                    Saldo de VA por Perfil {modoVisualizacaoDashboard === 'ano' ? `(Projeção Anual 12x • ${anoFiltro})` : `(${mesFiltro})`}
+                  </h3>
+                </div>
+                <span className="text-[11px] text-slate-400">Sem previsão de VA</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequeno' ? 'border-cyan-500/60 bg-cyan-500/10' : 'border-cyan-500/25 bg-cyan-500/5'} space-y-1.5`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-cyan-400">Saldo VA — Pequeno</span>
+                    <span className={`text-sm font-bold ${calculos.vaDisponivelPequeno < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      R$ {calculos.vaDisponivelPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span>Base: R$ {calculos.vaBasePequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    <span>Gasto VA: R$ {calculos.gastosPequenoVA.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                  </div>
+                </div>
+
+                <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequena' ? 'border-pink-500/60 bg-pink-500/10' : 'border-pink-500/25 bg-pink-500/5'} space-y-1.5`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-pink-400">Saldo VA — Pequena</span>
+                    <span className={`text-sm font-bold ${calculos.vaDisponivelPequena < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      R$ {calculos.vaDisponivelPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-400">
+                    <span>Base: R$ {calculos.vaBasePequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    <span>Gasto VA: R$ {calculos.gastosPequenaVA.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -2222,6 +2333,45 @@ export default function App() {
               <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
+                    Saldo de VA por Perfil ({mesFiltro})
+                  </h3>
+                  <span className="text-[11px] text-emerald-400 font-semibold">
+                    Saldo Casal: R$ {dadosRelatorio.vaSaldoCasal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequeno' ? 'border-cyan-500/60 bg-cyan-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'} space-y-1`}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-cyan-400">Pequeno</span>
+                      <span className={`font-bold ${dadosRelatorio.vaSaldoPequeno < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                        Saldo: R$ {dadosRelatorio.vaSaldoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-400">
+                      <span>Base: R$ {dadosRelatorio.vaBasePequenoMensal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                      <span>Gasto: R$ {dadosRelatorio.vaGastoPequeno.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </div>
+
+                  <div className={`p-3.5 rounded-xl border ${filtroPessoa === 'pequena' ? 'border-pink-500/60 bg-pink-500/10' : modoEscuro ? 'bg-slate-800/70 border-slate-700' : 'bg-white border-slate-200'} space-y-1`}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-pink-400">Pequena</span>
+                      <span className={`font-bold ${dadosRelatorio.vaSaldoPequena < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                        Saldo: R$ {dadosRelatorio.vaSaldoPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-400">
+                      <span>Base: R$ {dadosRelatorio.vaBasePequenaMensal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                      <span>Gasto: R$ {dadosRelatorio.vaGastoPequena.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className={`p-4 rounded-2xl border ${modoEscuro ? 'bg-slate-700/30 border-slate-600' : 'bg-slate-50 border-slate-200'} space-y-3`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
                     Comparativo Mensal ({mesFiltro} vs {dadosRelatorio.mesAnterior})
                   </h3>
                   <span className="text-[11px] text-slate-400">
@@ -2436,7 +2586,7 @@ export default function App() {
                     <AlertTriangle className="w-5 h-5 text-amber-500"/> Previsões Mensais por Perfil
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Valores mensais opcionais por categoria (em ordem alfabética). Considera o gasto total da categoria (Salário + VA).
+                    Valores mensais opcionais por categoria (em ordem alfabética). Categorias de VA não entram em previsões.
                   </p>
                 </div>
                 <div className="flex gap-1.5">
@@ -2482,7 +2632,7 @@ export default function App() {
                   }}
                   className={`text-xs px-3 py-2 rounded-lg border font-semibold ${modoEscuro ? 'bg-slate-700 border-slate-600 text-white' : 'bg-white border-slate-300'}`}
                 >
-                  {categoriasOrdenadas.map(cat => (
+                  {categoriasPrevisaoDisponiveis.map(cat => (
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
