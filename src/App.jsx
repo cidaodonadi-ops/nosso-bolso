@@ -227,6 +227,16 @@ export default function App() {
   const [msgAuth, setMsgAuth] = useState('');
   const [modoEsqueciSenha, setModoEsqueciSenha] = useState(false);
 
+  const [avisoUI, setAvisoUI] = useState(null);
+  const mostrarAviso = (texto, tipo = 'info') => {
+    setAvisoUI({ texto, tipo, id: Date.now() });
+  };
+  useEffect(() => {
+    if (!avisoUI) return;
+    const timer = setTimeout(() => setAvisoUI(null), 4500);
+    return () => clearTimeout(timer);
+  }, [avisoUI]);
+
   const [ocultarSalarios, setOcultarSalarios] = useState(() => localStorage.getItem('nossoBolso_ocultarSalariosDash') === 'true');
   const toggleOcultarSalarios = () => setOcultarSalarios((prev) => {
     const next = !prev;
@@ -285,6 +295,7 @@ export default function App() {
   const [abaAtiva, setAbaAtiva] = useState('dashboard');
   const [modoDash, setModoDash] = useState('mes');
   const [editandoTransacao, setEditandoTransacao] = useState(null);
+  const [confirmRemocaoId, setConfirmRemocaoId] = useState(null);
 
   const [modoEscuro, setModoEscuro] = useState(() => {
     const s = localStorage.getItem('nossobolso_tema');
@@ -404,11 +415,21 @@ export default function App() {
         }, { merge: true });
       } catch (e) {
         console.error('Erro ao carregar dados:', e);
+        mostrarAviso('Não foi possível sincronizar todos os dados com a nuvem.', 'erro');
       }
     })();
   }, [usuario]);
 
-  const salvarConfig = async (nPerfis = perfis, nCats = categoriasOrdenadas, nLimites = limitesOrcamento, nSobras = sobrasLiberadas, nPorMes = previsoesPorMes, nAtP = atalhosPequeno, nAtPa = atalhosPequena) => {
+  const salvarConfig = async (
+    nPerfis = perfis,
+    nCats = categoriasOrdenadas,
+    nLimites = limitesOrcamento,
+    nSobras = sobrasLiberadas,
+    nPorMes = previsoesPorMes,
+    nAtP = atalhosPequeno,
+    nAtPa = atalhosPequena,
+    notificar = false
+  ) => {
     const catsOrd = [...new Set([...nCats, 'Moradia'].map(normCat).filter(Boolean))].sort(sortPt);
     const limSan = { pequeno: sanitizarLimites(nLimites?.pequeno), pequena: sanitizarLimites(nLimites?.pequena) };
     const mesSan = sanitizarPorMes(nPorMes);
@@ -423,17 +444,26 @@ export default function App() {
     if (db && usuario) {
       try {
         await setDoc(doc(db, 'configuracoes', 'geral'), {
-          perfis: nPerfis, categorias: catsOrd, limitesOrcamento: limSan,
+          perfis: nPerfis, categorias: cCarregadasOrFallback(catsOrd), limitesOrcamento: limSan,
           previsoesPorMes: mesSan, sobrasLiberadas: nSobras || {},
           atalhosPequeno: nAtP, atalhosPequena: nAtPa
         }, { merge: true });
+        if (notificar) mostrarAviso('Configurações salvas e sincronizadas!', 'sucesso');
       } catch (e) {
         console.error('Erro ao sincronizar configurações:', e);
+        mostrarAviso('Salvo localmente; houve falha ao sincronizar na nuvem.', 'aviso');
       }
+    } else if (notificar) {
+      mostrarAviso('Configurações salvas localmente!', 'sucesso');
     }
   };
 
-  const atalhosAtuais = form.pagador === 'pequena' ? atalhosPequena : atalhosPequeno;
+  function cCarregadasOrFallback(catsOrd) {
+    return Array.isArray(catsOrd) ? catsOrd : categoriasOrdenadas;
+  }
+
+  const perfilAtalhoAlvo = form.pagador === 'pequena' ? 'pequena' : 'pequeno';
+  const atalhosAtuais = perfilAtalhoAlvo === 'pequena' ? atalhosPequena : atalhosPequeno;
 
   const salvarAtalho = async (e) => {
     e.preventDefault();
@@ -443,27 +473,29 @@ export default function App() {
       descricao: novoAtalhoLabel.trim().replace(/^[^\w\s]+/, '').trim() || 'Gasto',
       categoria: normCat(form.categoria) || categorias[0] || ''
     };
-    const listaBase = form.pagador === 'pequena' ? [...atalhosPequena] : [...atalhosPequeno];
+    const listaBase = perfilAtalhoAlvo === 'pequena' ? [...atalhosPequena] : [...atalhosPequeno];
     if (editandoAtalhoIdx !== null) listaBase[editandoAtalhoIdx] = item;
     else listaBase.push(item);
 
-    const nextP = form.pagador === 'pequena' ? atalhosPequeno : listaBase;
-    const nextPa = form.pagador === 'pequena' ? listaBase : atalhosPequena;
+    const nextP = perfilAtalhoAlvo === 'pequeno' ? listaBase : atalhosPequeno;
+    const nextPa = perfilAtalhoAlvo === 'pequena' ? listaBase : atalhosPequena;
     setAtalhosPequeno(nextP);
     setAtalhosPequena(nextPa);
     setEditandoAtalhoIdx(null);
     setNovoAtalhoLabel('');
     setMostrandoAddAtalho(false);
     await salvarConfig(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, previsoesPorMes, nextP, nextPa);
+    mostrarAviso(`Atalho salvo para ${perfilAtalhoAlvo === 'pequena' ? 'Pequena' : 'Pequeno'}.`, 'sucesso');
   };
 
   const removerAtalho = async (idx) => {
-    const nextP = form.pagador === 'pequena' ? atalhosPequeno : atalhosPequeno.filter((_, i) => i !== idx);
-    const nextPa = form.pagador === 'pequena' ? atalhosPequena.filter((_, i) => i !== idx) : atalhosPequena;
+    const nextP = perfilAtalhoAlvo === 'pequeno' ? atalhosPequeno.filter((_, i) => i !== idx) : atalhosPequeno;
+    const nextPa = perfilAtalhoAlvo === 'pequena' ? atalhosPequena.filter((_, i) => i !== idx) : atalhosPequena;
     setAtalhosPequeno(nextP);
     setAtalhosPequena(nextPa);
     if (editandoAtalhoIdx === idx) { setEditandoAtalhoIdx(null); setNovoAtalhoLabel(''); setMostrandoAddAtalho(false); }
     await salvarConfig(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, previsoesPorMes, nextP, nextPa);
+    mostrarAviso('Atalho removido.', 'info');
   };
 
   const previsoesEfetivasMes = (comp, pKey) => ({
@@ -520,6 +552,7 @@ export default function App() {
     setPrevisoesPorMes(nMes);
     await salvarConfig(perfis, categoriasOrdenadas, nLim, sobrasLiberadas, nMes);
     cancelarEdicaoPrevisao();
+    mostrarAviso('Previsão atualizada!', 'sucesso');
   };
 
   const removerLimite = async (pAlvo, catKey, mesEsp = null) => {
@@ -533,6 +566,7 @@ export default function App() {
       if (editandoPrevisaoChave === `${pAlvo}::${cat}::${mesEsp}`) cancelarEdicaoPrevisao();
       setPrevisoesPorMes(nMes);
       await salvarConfig(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, nMes);
+      mostrarAviso(`Ajuste de ${mesEsp} removido.`, 'info');
       return;
     }
     const nLim = { pequeno: sanitizarLimites(limitesOrcamento?.pequeno), pequena: sanitizarLimites(limitesOrcamento?.pequena) };
@@ -540,6 +574,7 @@ export default function App() {
     if (editandoPrevisaoChave === `${pAlvo}::${cat}::padrao`) cancelarEdicaoPrevisao();
     setLimitesOrcamento(nLim);
     await salvarConfig(perfis, categoriasOrdenadas, nLim, sobrasLiberadas, previsoesPorMes);
+    mostrarAviso('Previsão padrão removida.', 'info');
   };
 
   const alternarSobra = (comp, pAlvo, catKey, liberar) => {
@@ -560,6 +595,7 @@ export default function App() {
     alternarSobra(comp, pAlvo, cat, true);
     const catAporte = categoriasOrdenadas.find((c) => c.toLowerCase().includes('investimento') || c.toLowerCase().includes('aporte')) || '';
     setEditandoTransacao(null);
+    setConfirmRemocaoId(null);
     setForm({
       ...formVazio(pAlvo, comp),
       descricao: `Aporte sobra previsão - ${cat}`,
@@ -569,6 +605,7 @@ export default function App() {
     });
     setFiltroPessoaLanc(pAlvo === perfilLogadoKey ? 'meus' : 'outro');
     setAbaAtiva('lancamentos');
+    mostrarAviso(`Sobra de ${cat} preparada para aporte em Lançamentos.`, 'info');
   };
 
   const handleLogin = async (e) => {
@@ -604,14 +641,16 @@ export default function App() {
 
   const handleAlterarSenha = async (e) => {
     e.preventDefault();
-    if (!novaSenhaConfig || novaSenhaConfig.length < 6) return alert('Mínimo 6 caracteres.');
+    if (!novaSenhaConfig || novaSenhaConfig.length < 6) {
+      return mostrarAviso('A nova senha deve ter no mínimo 6 caracteres.', 'aviso');
+    }
     if (auth?.currentUser) {
       try {
         await updatePassword(auth.currentUser, novaSenhaConfig);
-        alert('Senha alterada com sucesso!');
         setNovaSenhaConfig('');
+        mostrarAviso('Senha alterada com sucesso!', 'sucesso');
       } catch {
-        alert('Faça o re-login para alterar a senha.');
+        mostrarAviso('Para alterar a senha, faça login novamente antes de tentar.', 'aviso');
       }
     }
   };
@@ -900,30 +939,36 @@ export default function App() {
 
   const cancelarEdicaoTransacao = () => {
     setEditandoTransacao(null);
+    setConfirmRemocaoId(null);
     setForm(formVazio(perfilLogadoKey, mesFiltro));
   };
 
   const salvarTransacao = async (e) => {
     e.preventDefault();
-    if (!form.pagador) return alert('Por favor, selecione quem pagou a despesa.');
-    if (!form.categoria) return alert('Por favor, selecione a categoria do gasto.');
+    if (!form.pagador) return mostrarAviso('Selecione quem pagou a despesa.', 'aviso');
+    if (!form.categoria) return mostrarAviso('Selecione a categoria do gasto.', 'aviso');
 
     const categoriaFinal = normCat(form.categoria);
     const valorNumerico = r2(parseFloat(parseMoeda(form.valor)));
-    if (!form.descricao || isNaN(valorNumerico)) return;
+    if (!form.descricao.trim() || isNaN(valorNumerico) || valorNumerico <= 0) {
+      return mostrarAviso('Informe uma descrição e um valor maior que zero.', 'aviso');
+    }
 
     const dataAnotacaoFinal = form.dataAnotacao || hojeISO();
     const observacaoLimpa = form.observacao?.trim() || '';
     const competenciaAlvo = form.mesCompetencia || mesFiltro;
 
     if (editandoTransacao) {
-      const propaga = (editandoTransacao.grupoId || editandoTransacao.parcelas > 1 || editandoTransacao.eFixoRecorrente)
-        && window.confirm('Deseja aplicar esta alteração a este lançamento e a TODOS os próximos meses futuros desta despesa?');
+      const propaga = Boolean(editandoTransacao.grupoId || editandoTransacao.parcelas > 1 || editandoTransacao.eFixoRecorrente);
 
-      const dados = {
-        descricao: form.descricao, observacao: observacaoLimpa, data: dataAnotacaoFinal,
-        valor: valorNumerico, categoria: categoriaFinal, pagador: form.pagador,
-        tipoDivisao: form.tipoDivisao, meioPagamento: form.meioPagamento,
+      const dadosBase = {
+        descricao: form.descricao.trim(),
+        observacao: observacaoLimpa,
+        valor: valorNumerico,
+        categoria: categoriaFinal,
+        pagador: form.pagador,
+        tipoDivisao: form.tipoDivisao,
+        meioPagamento: form.meioPagamento,
         diaVencimento: form.diaVencimento ? Number(form.diaVencimento) : null
       };
 
@@ -931,16 +976,25 @@ export default function App() {
         const ref = editandoTransacao.parcelaAtual || 1;
         setTransacoes((prev) => prev.map((t) => {
           if (t.grupoId !== editandoTransacao.grupoId || (t.parcelaAtual && t.parcelaAtual < ref)) return t;
-          const desc = t.eFixoRecorrente ? form.descricao : t.parcelas > 1 ? `${form.descricao} (${t.parcelaAtual}/${t.parcelas})` : form.descricao;
-          if (db && usuario) updateDoc(doc(db, 'transacoes', t.id), { ...dados, descricao: desc }).catch(() => {});
-          return { ...t, ...dados, descricao: desc };
+          const desc = t.eFixoRecorrente ? dadosBase.descricao : t.parcelas > 1 ? `${dadosBase.descricao} (${t.parcelaAtual}/${t.parcelas})` : dadosBase.descricao;
+          const atualizada = { ...t, ...dadosBase, descricao: desc };
+          if (db && usuario) {
+            updateDoc(doc(db, 'transacoes', t.id), { ...dadosBase, descricao: desc }).catch(() => {});
+          }
+          return atualizada;
         }));
+        mostrarAviso('Série atualizada deste mês em diante!', 'sucesso');
       } else {
+        const dadosUnitarios = { ...dadosBase, data: dataAnotacaoFinal, mesCompetencia: competenciaAlvo };
         if (db && usuario) {
-          try { await updateDoc(doc(db, 'transacoes', editandoTransacao.id), { ...dados, mesCompetencia: competenciaAlvo }); }
-          catch (err) { alert('Erro ao atualizar lançamento na nuvem: ' + err.message); }
+          try {
+            await updateDoc(doc(db, 'transacoes', editandoTransacao.id), dadosUnitarios);
+          } catch (err) {
+            mostrarAviso('Erro ao atualizar na nuvem: ' + err.message, 'erro');
+          }
         }
-        setTransacoes((prev) => prev.map((t) => (t.id === editandoTransacao.id ? { ...t, ...dados, mesCompetencia: competenciaAlvo } : t)));
+        setTransacoes((prev) => prev.map((t) => (t.id === editandoTransacao.id ? { ...t, ...dadosUnitarios } : t)));
+        mostrarAviso('Lançamento atualizado!', 'sucesso');
       }
       setEditandoTransacao(null);
     } else {
@@ -956,7 +1010,7 @@ export default function App() {
         const comp = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
         const nova = {
           data: dataAnotacaoFinal, mesCompetencia: comp,
-          descricao: form.eParcelado && numRep > 1 ? `${form.descricao} (${i + 1}/${numRep})` : form.descricao,
+          descricao: form.eParcelado && numRep > 1 ? `${form.descricao.trim()} (${i + 1}/${numRep})` : form.descricao.trim(),
           observacao: observacaoLimpa, valor: valorMes, categoria: categoriaFinal,
           pagador: form.pagador, tipoDivisao: form.tipoDivisao, meioPagamento: form.meioPagamento,
           diaVencimento: form.diaVencimento ? Number(form.diaVencimento) : null,
@@ -969,12 +1023,13 @@ export default function App() {
             criadas.push({ id: docRef.id, ...nova });
             continue;
           } catch (err) {
-            alert('Falha ao salvar na nuvem. Salvo localmente: ' + err.message);
+            mostrarAviso('Falha ao salvar na nuvem; salvo localmente.', 'aviso');
           }
         }
         criadas.push({ id: `${Date.now()}-${i}`, ...nova });
       }
       setTransacoes((prev) => [...criadas, ...prev]);
+      mostrarAviso(numRep > 1 ? `${numRep} competências registradas!` : 'Lançamento salvo!', 'sucesso');
     }
 
     setMesFiltro(competenciaAlvo);
@@ -984,6 +1039,7 @@ export default function App() {
   };
 
   const iniciarEdicaoTransacao = (t) => {
+    setConfirmRemocaoId(null);
     setEditandoTransacao(t);
     if (t.observacao || t.diaVencimento || t.eFixoRecorrente || t.parcelas > 1 || t.meioPagamento === 'va') {
       toggleColapso('lancOpcoesAvancadas', true);
@@ -1006,53 +1062,62 @@ export default function App() {
     });
   };
 
-  const removerTransacao = async (tAlvo) => {
+  const executarRemocaoTransacao = async (tAlvo, excluirFuturos = false) => {
     const temSerie = Boolean(tAlvo.grupoId || tAlvo.parcelas > 1 || tAlvo.eFixoRecorrente);
-    const excluirFuturos = temSerie
-      ? window.confirm('Deseja excluir apenas deste mês ou OK para excluir ESTE e TODOS os PRÓXIMOS meses futuros desta despesa?')
-      : window.confirm('Deseja realmente excluir este lançamento?');
-    if (!temSerie && !excluirFuturos) return;
 
-    if (excluirFuturos && tAlvo.grupoId) {
+    if (excluirFuturos && temSerie && tAlvo.grupoId) {
       const ref = tAlvo.parcelaAtual || 1;
       const alvos = transacoes.filter((t) => t.grupoId === tAlvo.grupoId && (!t.parcelaAtual || t.parcelaAtual >= ref));
       if (db && usuario) {
         await Promise.all(alvos.map((d) => deleteDoc(doc(db, 'transacoes', d.id)).catch(() => {})));
       }
       setTransacoes((prev) => prev.filter((t) => !(t.grupoId === tAlvo.grupoId && (!t.parcelaAtual || t.parcelaAtual >= ref))));
+      mostrarAviso('Lançamento e meses futuros removidos.', 'info');
     } else {
       if (db && usuario) await deleteDoc(doc(db, 'transacoes', tAlvo.id)).catch(() => {});
       setTransacoes((prev) => prev.filter((t) => t.id !== tAlvo.id));
+      mostrarAviso('Lançamento removido.', 'info');
     }
+    setConfirmRemocaoId(null);
     if (editandoTransacao?.id === tAlvo.id) cancelarEdicaoTransacao();
   };
 
   const adicionarCategoria = (e) => {
     e.preventDefault();
     const nome = normCat(novaCategoriaInput);
-    if (nome && !categorias.includes(nome)) {
-      const next = [...categorias, nome].sort(sortPt);
-      setCategorias(next);
-      salvarConfig(perfis, next);
+    if (!nome) return;
+    if (categorias.includes(nome)) {
+      setNovaCategoriaInput('');
+      return mostrarAviso('Essa categoria já existe.', 'aviso');
     }
+    const next = [...categorias, nome].sort(sortPt);
+    setCategorias(next);
+    salvarConfig(perfis, next);
     setNovaCategoriaInput('');
+    mostrarAviso(`Categoria "${nome}" adicionada.`, 'sucesso');
   };
 
   const removerCategoria = (cat) => {
-    if (cat === 'Moradia') return alert("A categoria 'Moradia' é base do sistema e não pode ser removida.");
+    if (cat === 'Moradia') {
+      return mostrarAviso("A categoria 'Moradia' é base do sistema e não pode ser removida.", 'aviso');
+    }
     const next = categorias.filter((c) => c !== cat).sort(sortPt);
     setCategorias(next);
     salvarConfig(perfis, next);
+    mostrarAviso(`Categoria "${cat}" removida.`, 'info');
   };
 
   const iniciarVoz = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return alert('Seu navegador não suporta voz.');
+    if (!SR) return mostrarAviso('Seu navegador não suporta entrada por voz.', 'aviso');
     const rec = new SR();
     rec.lang = 'pt-BR';
     rec.onstart = () => setOuvindoVoz(true);
     rec.onend = () => setOuvindoVoz(false);
-    rec.onerror = () => setOuvindoVoz(false);
+    rec.onerror = () => {
+      setOuvindoVoz(false);
+      mostrarAviso('Não foi possível capturar o áudio.', 'aviso');
+    };
     rec.onresult = (ev) => {
       const fala = ev.results[0][0].transcript;
       const ex = extrairVoz(fala, categorias);
@@ -1211,6 +1276,20 @@ export default function App() {
       </header>
 
       <main className="max-w-4xl mx-auto px-3 sm:px-4 mt-4 sm:mt-6">
+        {avisoUI && (
+          <div role="status" className={`mb-4 px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 shadow-sm ${
+            avisoUI.tipo === 'sucesso' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+              : avisoUI.tipo === 'erro' ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+              : avisoUI.tipo === 'aviso' ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+              : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+          }`}>
+            <span>{avisoUI.texto}</span>
+            <button type="button" onClick={() => setAvisoUI(null)} className="opacity-70 hover:opacity-100 p-0.5" aria-label="Fechar aviso">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         <div className={`p-3 rounded-xl border mb-4 sm:mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-sm ${modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-cyan-500 shrink-0" />
@@ -1881,7 +1960,7 @@ export default function App() {
               badge="Perfis" icone={Settings} aberto={Boolean(colapsos.configParametros)} onToggle={toggleColapso} modoEscuro={modoEscuro}>
               <div className="space-y-4 pt-2">
                 <div className="flex justify-end">
-                  <button type="button" onClick={() => salvarConfig()} className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg text-xs shadow-md transition-all flex items-center gap-1.5">
+                  <button type="button" onClick={() => salvarConfig(perfis, categoriasOrdenadas, limitesOrcamento, sobrasLiberadas, previsoesPorMes, atalhosPequeno, atalhosPequena, true)} className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg text-xs shadow-md transition-all flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" /> Salvar Parâmetros
                   </button>
                 </div>
@@ -2083,7 +2162,7 @@ export default function App() {
               </div>
 
               {!editandoTransacao && (
-                <SecaoColapsavel id="lancAtalhos" titulo={`Atalhos Rápidos (${form.pagador === 'pequena' ? 'Pequena' : 'Pequeno'})`}
+                <SecaoColapsavel id="lancAtalhos" titulo={`Atalhos Rápidos (${perfilAtalhoAlvo === 'pequena' ? 'Pequena' : 'Pequeno'})`}
                   subtitulo={`${atalhosAtuais.length} atalho(s) salvo(s)`} badge="1 clique" icone={Zap}
                   aberto={Boolean(colapsos.lancAtalhos)} onToggle={toggleColapso} modoEscuro={modoEscuro}>
                   <div className="space-y-2 pt-2">
@@ -2168,31 +2247,54 @@ export default function App() {
                 const vEx = t.tipoDivisao === '50/50' && filtroPessoa !== 'todos' ? r2(t.valor / 2) : t.valor;
                 const oc = ocorrenciaPorId[t.id];
                 const ehSal = t.meioPagamento !== 'va' && !isVA(t.categoria);
+                const temSerie = Boolean(t.grupoId || t.parcelas > 1 || t.eFixoRecorrente);
+                const pedindoConfirmacao = confirmRemocaoId === t.id;
 
                 return (
-                  <div key={t.id} className={`p-3 rounded-xl border ${editandoTransacao?.id === t.id ? 'border-amber-500 bg-amber-500/10' : t.tipoDivisao === 'reembolso_integral' ? 'border-cyan-400 bg-cyan-50/15' : modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} flex items-center justify-between shadow-sm`}>
-                    <div className="pr-2">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${t.pagador === 'pequeno' ? 'bg-cyan-100 text-cyan-800' : 'bg-pink-100 text-pink-800'}`}>{t.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">{normCat(t.categoria)}</span>
-                        {t.meioPagamento === 'va' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">VA</span>}
-                        {t.data && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-300 font-semibold flex items-center gap-0.5"><Calendar className="w-2.5 h-2.5 text-cyan-400" /> {dataCurta(t.data)}</span>}
-                        {oc && <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold border border-indigo-500/30">{oc.ordem}º no mês</span>}
-                        {t.diaVencimento && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-semibold border border-amber-500/30">Vence dia {t.diaVencimento}</span>}
-                        {t.eFixoRecorrente && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30 flex items-center gap-0.5"><Repeat className="w-2.5 h-2.5" /> Fixo</span>}
-                        {t.tipoDivisao === '50/50' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 font-bold border border-amber-500/30">50/50</span>}
-                        {t.tipoDivisao === 'reembolso_integral' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30">Reembolso Integral (PIX)</span>}
+                  <div key={t.id} className={`p-3 rounded-xl border ${editandoTransacao?.id === t.id ? 'border-amber-500 bg-amber-500/10' : t.tipoDivisao === 'reembolso_integral' ? 'border-cyan-400 bg-cyan-50/15' : modoEscuro ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} flex flex-col gap-2 shadow-sm`}>
+                    <div className="flex items-center justify-between">
+                      <div className="pr-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${t.pagador === 'pequeno' ? 'bg-cyan-100 text-cyan-800' : 'bg-pink-100 text-pink-800'}`}>{t.pagador === 'pequeno' ? 'Pequeno' : 'Pequena'}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">{normCat(t.categoria)}</span>
+                          {t.meioPagamento === 'va' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">VA</span>}
+                          {t.data && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-300 font-semibold flex items-center gap-0.5"><Calendar className="w-2.5 h-2.5 text-cyan-400" /> {dataCurta(t.data)}</span>}
+                          {oc && <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold border border-indigo-500/30">{oc.ordem}º no mês</span>}
+                          {t.diaVencimento && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-semibold border border-amber-500/30">Vence dia {t.diaVencimento}</span>}
+                          {t.eFixoRecorrente && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30 flex items-center gap-0.5"><Repeat className="w-2.5 h-2.5" /> Fixo</span>}
+                          {t.tipoDivisao === '50/50' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 font-bold border border-amber-500/30">50/50</span>}
+                          {t.tipoDivisao === 'reembolso_integral' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30">Reembolso Integral (PIX)</span>}
+                        </div>
+                        <span className="font-semibold text-xs sm:text-sm block mt-1">{t.descricao}</span>
+                        {t.observacao && <span className="text-[11px] text-slate-400 block mt-0.5">{t.observacao}</span>}
                       </div>
-                      <span className="font-semibold text-xs sm:text-sm block mt-1">{t.descricao}</span>
-                      {t.observacao && <span className="text-[11px] text-slate-400 block mt-0.5">{t.observacao}</span>}
-                    </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="font-bold text-xs sm:text-sm">{fmtBRL(vEx, ehSal && ocultarSalarios)}</span>
-                      <div className="flex items-center gap-0.5">
-                        <button onClick={() => iniciarEdicaoTransacao(t)} className="text-slate-400 hover:text-amber-500 p-1"><Edit3 className="w-4 h-4" /></button>
-                        <button onClick={() => removerTransacao(t)} className="text-slate-400 hover:text-rose-500 p-1"><Trash2 className="w-4 h-4" /></button>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="font-bold text-xs sm:text-sm">{fmtBRL(vEx, ehSal && ocultarSalarios)}</span>
+                        <div className="flex items-center gap-0.5">
+                          <button type="button" onClick={() => iniciarEdicaoTransacao(t)} className="text-slate-400 hover:text-amber-500 p-1" title="Editar"><Edit3 className="w-4 h-4" /></button>
+                          <button type="button" onClick={() => setConfirmRemocaoId(pedindoConfirmacao ? null : t.id)} className="text-slate-400 hover:text-rose-500 p-1" title="Excluir"><Trash2 className="w-4 h-4" /></button>
+                        </div>
                       </div>
                     </div>
+
+                    {pedindoConfirmacao && (
+                      <div className={`pt-2 border-t flex items-center justify-between gap-2 flex-wrap text-[11px] ${modoEscuro ? 'border-slate-700' : 'border-slate-200'}`}>
+                        <span className="text-rose-300 font-semibold">{temSerie ? 'Excluir este lançamento ou também os meses futuros?' : 'Confirmar exclusão deste lançamento?'}</span>
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" onClick={() => executarRemocaoTransacao(t, false)} className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold">
+                            {temSerie ? 'Só este mês' : 'Excluir'}
+                          </button>
+                          {temSerie && t.grupoId && (
+                            <button type="button" onClick={() => executarRemocaoTransacao(t, true)} className="px-2.5 py-1 rounded-lg bg-rose-800 hover:bg-rose-900 text-white font-semibold">
+                              Este e futuros
+                            </button>
+                          )}
+                          <button type="button" onClick={() => setConfirmRemocaoId(null)} className="px-2 py-1 rounded-lg bg-slate-600/40 hover:bg-slate-600/60 text-slate-200 font-semibold">
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
