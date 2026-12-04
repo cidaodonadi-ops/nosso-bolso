@@ -7,13 +7,79 @@ import {
   Trash2, Edit3, X, CheckCircle2, KeyRound, Mic, MicOff, Zap, Plus, Filter,
   Eye, EyeOff
 } from 'lucide-react';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  sendPasswordResetEmail,
+  updatePassword
+} from 'firebase/auth';
+import {
+  getFirestore,
   collection,
   addDoc,
   updateDoc,
   deleteDoc,
   doc
 } from 'firebase/firestore';
+
+// Configuração do Firebase via variáveis de ambiente (Vite ou CRA) ou fallback seguro
+const firebaseConfig = {
+  apiKey:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_API_KEY) ||
+    (typeof process !== 'undefined' && process.env?.REACT_APP_FIREBASE_API_KEY) ||
+    '',
+  authDomain:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) ||
+    (typeof process !== 'undefined' && process.env?.REACT_APP_FIREBASE_AUTH_DOMAIN) ||
+    '',
+  projectId:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_PROJECT_ID) ||
+    (typeof process !== 'undefined' && process.env?.REACT_APP_FIREBASE_PROJECT_ID) ||
+    '',
+  storageBucket:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET) ||
+    (typeof process !== 'undefined' && process.env?.REACT_APP_FIREBASE_STORAGE_BUCKET) ||
+    '',
+  messagingSenderId:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
+    (typeof process !== 'undefined' && process.env?.REACT_APP_FIREBASE_MESSAGING_SENDER_ID) ||
+    '',
+  appId:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_APP_ID) ||
+    (typeof process !== 'undefined' && process.env?.REACT_APP_FIREBASE_APP_ID) ||
+    ''
+};
+
+const inicializarServicosFirebase = () => {
+  try {
+    if (getApps().length > 0) {
+      const appExistente = getApp();
+      return {
+        app: appExistente,
+        auth: getAuth(appExistente),
+        db: getFirestore(appExistente)
+      };
+    }
+    if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+      return { app: null, auth: null, db: null };
+    }
+    const novoApp = initializeApp(firebaseConfig);
+    return {
+      app: novoApp,
+      auth: getAuth(novoApp),
+      db: getFirestore(novoApp)
+    };
+  } catch (err) {
+    console.error('Erro ao inicializar Firebase:', err);
+    return { app: null, auth: null, db: null };
+  }
+};
+
+const servicosPadrao = inicializarServicosFirebase();
 
 const arredondar2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
 
@@ -143,6 +209,27 @@ const extrairDadosPorVoz = (transcricao, categoriasLista = []) => {
   };
 };
 
+const traduzirErroAuth = (code) => {
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'E-mail ou senha inválidos.';
+    case 'auth/email-already-in-use':
+      return 'Este e-mail já está cadastrado. Desmarque a opção de cadastro para entrar.';
+    case 'auth/weak-password':
+      return 'A senha deve ter pelo menos 6 caracteres.';
+    case 'auth/invalid-email':
+      return 'Formato de e-mail inválido.';
+    case 'auth/too-many-requests':
+      return 'Muitas tentativas. Aguarde alguns instantes e tente novamente.';
+    case 'auth/network-request-failed':
+      return 'Falha de conexão com a internet. Verifique sua rede.';
+    default:
+      return 'Não foi possível concluir a autenticação. Verifique suas credenciais e a configuração do Firebase.';
+  }
+};
+
 function SecaoColapsavel({
   id,
   titulo,
@@ -200,8 +287,9 @@ function SecaoColapsavel({
 }
 
 export default function App({
-  db = null,
-  usuarioExterno = null,
+  db: dbExterno = null,
+  auth: authExterno = null,
+  usuarioExterno = undefined,
   onLogoutExterno = null,
   onAlternarTemaExterno = null,
   modoEscuroExterno = null,
@@ -215,6 +303,9 @@ export default function App({
   onSalvarPrevisoesExterno = null,
   onLiberarSobraEPrepararAporte = null
 }) {
+  const db = dbExterno || servicosPadrao.db;
+  const authInstance = authExterno || servicosPadrao.auth;
+
   const [modoEscuroLocal, setModoEscuroLocal] = useState(true);
   const modoEscuro = modoEscuroExterno !== null ? modoEscuroExterno : modoEscuroLocal;
   const alternarTema = () => {
@@ -222,18 +313,37 @@ export default function App({
     setModoEscuroLocal((prev) => !prev);
   };
 
-  const [carregandoAuth, setCarregandoAuth] = useState(false);
-  const [usuarioLocal, setUsuarioLocal] = useState(
-    usuarioExterno || { email: 'casal@nossobolso.app' }
-  );
+  const [carregandoAuth, setCarregandoAuth] = useState(Boolean(authInstance));
+  const [usuarioLocal, setUsuarioLocal] = useState(null);
   const usuario = usuarioExterno !== undefined ? usuarioExterno : usuarioLocal;
 
   const [emailLogin, setEmailLogin] = useState('');
   const [senhaLogin, setSenhaLogin] = useState('');
+  const [modoCadastro, setModoCadastro] = useState(false);
   const [modoEsqueciSenha, setModoEsqueciSenha] = useState(false);
   const [erroAuth, setErroAuth] = useState('');
   const [mensagemSucessoAuth, setMensagemSucessoAuth] = useState('');
   const [novaSenhaConfig, setNovaSenhaConfig] = useState('');
+
+  useEffect(() => {
+    if (usuarioExterno !== undefined) {
+      setCarregandoAuth(false);
+      return;
+    }
+
+    if (!authInstance) {
+      setCarregandoAuth(false);
+      return;
+    }
+
+    setCarregandoAuth(true);
+    const unsubscribe = onAuthStateChanged(authInstance, (userFirebase) => {
+      setUsuarioLocal(userFirebase || null);
+      setCarregandoAuth(false);
+    });
+
+    return () => unsubscribe();
+  }, [authInstance, usuarioExterno]);
 
   const [abaAtiva, setAbaAtiva] = useState('dashboard');
   const [filtroPessoa, setFiltroPessoa] = useState('todos');
@@ -391,32 +501,134 @@ export default function App({
 
   const atalhosAtuais = atalhosPorPerfil[form.pagador === 'pequena' ? 'pequena' : 'pequeno'] || [];
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setErroAuth('');
-    setUsuarioLocal({ email: emailLogin.trim() || 'casal@nossobolso.app' });
+    setMensagemSucessoAuth('');
+
+    const emailLimpo = emailLogin.trim();
+    if (!emailLimpo || !senhaLogin) {
+      setErroAuth('Preencha e-mail e senha.');
+      return;
+    }
+
+    if (!authInstance) {
+      setErroAuth('Firebase Auth não inicializado. Verifique suas variáveis de ambiente (VITE_FIREBASE_* ou REACT_APP_FIREBASE_*).');
+      return;
+    }
+
+    try {
+      setCarregandoAuth(true);
+      if (modoCadastro) {
+        await createUserWithEmailAndPassword(authInstance, emailLimpo, senhaLogin);
+        setMensagemSucessoAuth('Conta criada com sucesso!');
+      } else {
+        await signInWithEmailAndPassword(authInstance, emailLimpo, senhaLogin);
+      }
+      setSenhaLogin('');
+    } catch (err) {
+      setErroAuth(traduzirErroAuth(err?.code));
+    } finally {
+      setCarregandoAuth(false);
+    }
   };
 
-  const handleLoginBiometria = () => {
+  const handleLoginBiometria = async () => {
     setErroAuth('');
-    setUsuarioLocal({ email: 'casal@nossobolso.app' });
+    setMensagemSucessoAuth('');
+
+    if (!authInstance) {
+      setErroAuth('Firebase Auth não inicializado.');
+      return;
+    }
+
+    if (authInstance.currentUser) {
+      setUsuarioLocal(authInstance.currentUser);
+      return;
+    }
+
+    if (emailLogin.trim() && senhaLogin) {
+      try {
+        setCarregandoAuth(true);
+        await signInWithEmailAndPassword(authInstance, emailLogin.trim(), senhaLogin);
+        setSenhaLogin('');
+      } catch (err) {
+        setErroAuth(traduzirErroAuth(err?.code));
+      } finally {
+        setCarregandoAuth(false);
+      }
+      return;
+    }
+
+    setErroAuth('Nenhuma sessão ativa encontrada. Preencha seu e-mail e senha (ou use o preenchimento automático do aparelho) e clique em Entrar.');
   };
 
-  const handleEnviarRecuperacaoSenha = (e) => {
+  const handleEnviarRecuperacaoSenha = async (e) => {
     e.preventDefault();
-    setMensagemSucessoAuth('Link de recuperação enviado para o e-mail informado.');
+    setErroAuth('');
+    setMensagemSucessoAuth('');
+
+    const emailLimpo = emailLogin.trim();
+    if (!emailLimpo) {
+      setErroAuth('Informe o e-mail cadastrado.');
+      return;
+    }
+
+    if (!authInstance) {
+      setErroAuth('Firebase Auth não inicializado.');
+      return;
+    }
+
+    try {
+      await sendPasswordResetEmail(authInstance, emailLimpo);
+      setMensagemSucessoAuth('Link de recuperação enviado para o e-mail informado.');
+    } catch (err) {
+      setErroAuth(traduzirErroAuth(err?.code));
+    }
   };
 
-  const handleLogout = () => {
-    if (onLogoutExterno) return onLogoutExterno();
+  const handleLogout = async () => {
+    setErroAuth('');
+    setMensagemSucessoAuth('');
+    if (onLogoutExterno) {
+      await onLogoutExterno();
+      return;
+    }
+    try {
+      if (authInstance) {
+        await signOut(authInstance);
+      }
+    } catch (err) {
+      console.error('Erro ao sair do Firebase:', err);
+    }
     setUsuarioLocal(null);
     setCarregandoAuth(false);
   };
 
-  const handleAlterarSenhaLogado = (e) => {
+  const handleAlterarSenhaLogado = async (e) => {
     e.preventDefault();
-    setNovaSenhaConfig('');
-    alert('Senha atualizada com sucesso.');
+    if (!novaSenhaConfig || novaSenhaConfig.length < 6) {
+      alert('A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+
+    const userAtual = authInstance?.currentUser;
+    if (!userAtual) {
+      alert('Sessão expirada ou indisponível. Faça login novamente para alterar a senha.');
+      return;
+    }
+
+    try {
+      await updatePassword(userAtual, novaSenhaConfig);
+      setNovaSenhaConfig('');
+      alert('Senha atualizada com sucesso.');
+    } catch (err) {
+      if (err?.code === 'auth/requires-recent-login') {
+        alert('Por segurança, saia e entre novamente antes de alterar a senha.');
+      } else {
+        alert('Erro ao atualizar senha: ' + traduzirErroAuth(err?.code));
+      }
+    }
   };
 
   const salvarConfiguracoesNaNuvem = async (novosPerfis, novasCategorias) => {
@@ -580,7 +792,7 @@ export default function App({
 
   const iniciarEdicaoAtalho = (index, atalho) => {
     setMostrandoAddAtalho(true);
-    setEditandoAtalhosIndex(index);
+    setEditandoAthosIndex(index);
     setNovoAtalhosLabel(atalho.label);
   };
 
@@ -711,7 +923,6 @@ export default function App({
 
     transacoesDoMes.forEach((t) => {
       const val = arredondar2(t.valor);
-      const cat = normalizarNomeCategoria(t.categoria || 'Outros');
 
       if (t.eReceita) {
         totalRendaExtraMes = arredondar2(totalRendaExtraMes + val);
@@ -780,15 +991,10 @@ export default function App({
 
         if (pesoPequeno > 0) {
           gastosPrevisaoPorCategoriaPequeno[cat] = arredondar2((gastosPrevisaoPorCategoriaPequeno[cat] || 0) + pesoPequeno);
-        }
-        if (pesoPequena > 0) {
-          gastosPrevisaoPorCategoriaPequena[cat] = arredondar2((gastosPrevisaoPorCategoriaPequena[cat] || 0) + pesoPequena);
-        }
-
-        if (pesoPequeno > 0) {
           gastosSalarioPorCategoriaPequeno[cat] = arredondar2((gastosSalarioPorCategoriaPequeno[cat] || 0) + pesoPequeno);
         }
         if (pesoPequena > 0) {
+          gastosPrevisaoPorCategoriaPequena[cat] = arredondar2((gastosPrevisaoPorCategoriaPequena[cat] || 0) + pesoPequena);
           gastosSalarioPorCategoriaPequena[cat] = arredondar2((gastosSalarioPorCategoriaPequena[cat] || 0) + pesoPequena);
         }
 
@@ -942,7 +1148,6 @@ export default function App({
     };
   }, [transacoes, lancamentosCaixinhaViagem, transacoesDoMes, transacoesDashboardAtivas, perfis, limitesOrcamento, previsoesPorMes, sobrasLiberadas, mesFiltro, filtroPessoa, modoVisualizacaoDashboard]);
 
-  // Gastos do acerto de contas no mês: sempre pega ambos os perfis (Pequeno e Pequena)
   const gastosAcertoContasMes = useMemo(() => {
     return transacoes
       .filter(
@@ -1364,7 +1569,8 @@ export default function App({
           eFixoRecorrente: isFixo,
           grupoId: numRepeticoes > 1 || isFixo || isAutofin ? grupoId : null,
           eAutofinanciamento: isAutofin,
-          eReceita: form.eReceita
+          eReceita: form.eReceita,
+          uidUsuario: usuario?.uid || null
         };
 
         if (db && usuario) {
@@ -1563,7 +1769,7 @@ export default function App({
       <div className={`min-h-screen ${modoEscuro ? 'bg-slate-900 text-slate-100' : 'bg-slate-50 text-slate-800'} flex items-center justify-center font-sans`}>
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-xs text-slate-400">Carregando Nosso Bolso...</p>
+          <p className="text-xs text-slate-400">Autenticando no Nosso Bolso...</p>
         </div>
       </div>
     );
@@ -1591,7 +1797,7 @@ export default function App({
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3"/>
                   <input
-                    type="email" required placeholder="casal@email.com"
+                    type="email" required autoComplete="email" placeholder="casal@email.com"
                     value={emailLogin} onChange={(e) => setEmailLogin(e.target.value)}
                     className="w-full pl-10 pr-3 py-2.5 text-sm rounded-lg bg-slate-700 border border-slate-600 text-white focus:outline-none focus:border-cyan-500"
                   />
@@ -1612,15 +1818,25 @@ export default function App({
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3"/>
                   <input
-                    type="password" required placeholder="••••••••"
+                    type="password" required autoComplete={modoCadastro ? 'new-password' : 'current-password'} placeholder="••••••••"
                     value={senhaLogin} onChange={(e) => setSenhaLogin(e.target.value)}
                     className="w-full pl-10 pr-3 py-2.5 text-sm rounded-lg bg-slate-700 border border-slate-600 text-white focus:outline-none focus:border-cyan-500"
                   />
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={modoCadastro}
+                  onChange={(e) => { setModoCadastro(e.target.checked); setErroAuth(''); }}
+                  className="w-4 h-4 rounded border-slate-600 bg-slate-700 text-cyan-500 focus:ring-cyan-500"
+                />
+                Criar nova conta com este e-mail e senha
+              </label>
+
               <button type="submit" className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold py-3 rounded-lg text-sm transition-all shadow-lg shadow-blue-500/25">
-                Entrar ou Cadastrar
+                {modoCadastro ? 'Cadastrar e Entrar' : 'Entrar'}
               </button>
 
               <button
@@ -1634,7 +1850,7 @@ export default function App({
             </form>
           ) : (
             <form onSubmit={handleEnviarRecuperacaoSenha} className="space-y-4">
-              <p className="text-xs text-slate-300">Digite seu e-mail cadastrado:</p>
+              <p className="text-xs text-slate-300">Digite seu e-mail cadastrado para receber o link de redefinição:</p>
               <div>
                 <label className="text-xs font-semibold text-slate-400 block mb-1">E-mail</label>
                 <input
